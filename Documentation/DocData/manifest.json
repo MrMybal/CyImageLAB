@@ -1,0 +1,285 @@
+{
+  "schemaVersion": 1,
+  "name": "CyImageLab",
+  "version": "0.5.0",
+  "defaultLocale": "en",
+  "locales": [
+    {
+      "code": "en",
+      "label": "English"
+    },
+    {
+      "code": "fr",
+      "label": "Français"
+    }
+  ],
+  "aliases": {},
+  "pages": [
+    {
+      "id": "forensics",
+      "title": "File structure and manual tools",
+      "description": "Inspect original bytes and configure a forensic measurement.",
+      "section": "Workspace",
+      "parent": "overview",
+      "order": 1,
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"file-structure\">Inspect the file structure<a class=\"heading-anchor\" href=\"#/en/forensics/file-structure\" aria-label=\"Link to Inspect the file structure\">#</a></h2><p>Open <strong>File structure</strong> and select a block to read its role, file offset, size and decoded fields. The byte viewer displays hexadecimal and printable text. Jump to a decimal or hexadecimal offset, or export a selected block or the displayed byte range. PNG CRC results compare a block with its stored checksum. The byte viewer is available for formats beyond the structured PNG, JPEG, WebP and GIF inspection.</p>\n<figure data-cydoc-module=\"image\" data-cydoc-id=\"png-structure\" data-config=\"{&quot;id&quot;:&quot;png-structure&quot;,&quot;src&quot;:&quot;assets/png-structure.png&quot;,&quot;title&quot;:&quot;Inspect a PNG text block&quot;,&quot;alt&quot;:&quot;CyImageLab displays the offset, checksum and original bytes of a PNG text block in a demonstration file.&quot;,&quot;controls&quot;:&quot;minimal&quot;}\"><img src=\"assets/png-structure.png\" alt=\"CyImageLab displays the offset, checksum and original bytes of a PNG text block in a demonstration file.\" loading=\"lazy\" decoding=\"async\"></figure><h2 id=\"manual-tools\">Use a manual tool<a class=\"heading-anchor\" href=\"#/en/forensics/manual-tools\" aria-label=\"Link to Use a manual tool\">#</a></h2><p>Choose a tool in the left sidebar, set its parameters and run it. Use <strong>Settings</strong> to check optional requirements.</p>\n<table>\n<thead>\n<tr>\n<th>Tool</th>\n<th>What to inspect</th>\n</tr>\n</thead>\n<tbody><tr>\n<td>JPEG error levels and quality sweep</td>\n<td>Look for differences between areas at one or several recompression qualities. Fine detail and texture can also produce strong differences.</td>\n</tr>\n<tr>\n<td>Difference</td>\n<td>Open a reference of the same dimensions to compare pixels. Align both images before interpreting a broad difference.</td>\n</tr>\n<tr>\n<td>Noise, repeated blocks and frequency spectrum</td>\n<td>Inspect spatial variation, exact repeated blocks on the analysis grid, or periodic patterns. The spectrum uses frequency coordinates.</td>\n</tr>\n<tr>\n<td>Bit plane and bit extraction</td>\n<td>Choose the channels, bit positions and scan order. An apparent pattern is a lead. File conversions can change the extracted bytes.</td>\n</tr>\n<tr>\n<td>GPU tile statistics and installed analyzers</td>\n<td>Run the selected analysis with its configured resources. Available GPU tools depend on the build, driver and shader compiler.</td>\n</tr>\n</tbody></table>\n<p>Use the selected tool’s interpretation panel when comparing maps. Image-space maps can be overlaid on the decoded frame. Compare a frequency spectrum as a visualization rather than as a pixel-local measurement.</p>\n",
+      "text": "Inspect the file structure # Open File structure and select a block to read its role, file offset, size and decoded fields. The byte viewer displays hexadecimal and printable text. Jump to a decimal or hexadecimal offset, or export a selected block or the displayed byte range. PNG CRC results compare a block with its stored checksum. The byte viewer is available for formats beyond the structured PNG, JPEG, WebP and GIF inspection. Use a manual tool # Choose a tool in the left sidebar, set its parameters and run it. Use Settings to check optional requirements. Tool What to inspect JPEG error levels and quality sweep Look for differences between areas at one or several recompression qualities. Fine detail and texture can also produce strong differences. Difference Open a reference of the same dimensions to compare pixels. Align both images before interpreting a broad difference. Noise, repeated blocks and frequency spectrum Inspect spatial variation, exact repeated blocks on the analysis grid, or periodic patterns. The spectrum uses frequency coordinates. Bit plane and bit extraction Choose the channels, bit positions and scan order. An apparent pattern is a lead. File conversions can change the extracted bytes. GPU tile statistics and installed analyzers Run the selected analysis with its configured resources. Available GPU tools depend on the build, driver and shader compiler. Use the selected tool’s interpretation panel when comparing maps. Image-space maps can be overlaid on the decoded frame. Compare a frequency spectrum as a visualization rather than as a pixel-local measurement.",
+      "headings": [
+        {
+          "id": "file-structure",
+          "text": "Inspect the file structure",
+          "level": 2
+        },
+        {
+          "id": "manual-tools",
+          "text": "Use a manual tool",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "languages": [],
+      "code": "",
+      "assets": [
+        "assets/png-structure.png"
+      ],
+      "links": [],
+      "kind": "media"
+    },
+    {
+      "id": "integration",
+      "title": "C++ integration and MCP",
+      "description": "Embed the C++20 engine or run local reports through CyToolsCore.",
+      "section": "Integration",
+      "order": 3,
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"library\">Embed the library<a class=\"heading-anchor\" href=\"#/en/integration/library\" aria-label=\"Link to Embed the library\">#</a></h2><p>Build and install the engine with CMake, then point <code>CMAKE_PREFIX_PATH</code> at the installation directory in the consuming project.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>cmake</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-cmake\"><span class=\"code-line\" id=\"L1\" data-line=\"1\"><span class=\"token keyword\">find_package</span><span class=\"token punctuation\">(</span>CyImageLab CONFIG REQUIRED<span class=\"token punctuation\">)</span></span><span class=\"code-line\" id=\"L2\" data-line=\"2\"><span class=\"token keyword\">target_link_libraries</span><span class=\"token punctuation\">(</span>my_app <span class=\"token namespace\">PRIVATE</span> <span class=\"token inserted class-name\">CyImageLab::CyImageLab</span><span class=\"token punctuation\">)</span></span></code></pre></div><p>With a C++20 compiler, include <code>&lt;cyimagelab/cyimagelab.hpp&gt;</code>, open an image with <code>Image::open</code>, then call <code>Engine::analyze</code>. <code>report_json(report, false)</code> includes map dimensions and omits numeric samples. Regions use decoded pixel coordinates and byte offsets refer to the original file.</p>\n<p><code>CyImageLab::UI</code> supplies embeddable CyUI panels. Enable <code>CYIMAGELAB_BUILD_APP</code> to build the Windows workbench and its MCP launcher. Optional analyzers and codecs are configured separately.</p>\n<h2 id=\"mcp\">Run a report through MCP<a class=\"heading-anchor\" href=\"#/en/integration/mcp\" aria-label=\"Link to Run a report through MCP\">#</a></h2><p>Configure your MCP client to start <code>CyImageLabMCP.exe</code> with the <code>mcp</code> argument. Call <code>op_analyze_image</code> with <code>parameters.image</code>, optionally <code>parameters.reference</code>, and choose <code>parameters.tasks</code> and <code>parameters.frame</code>. The path must be accessible to the host running the tool.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>json</span><button type=\"button\" data-copy-code>Copy</button></div><pre><code class=\"language-json\"><span class=\"code-line\" id=\"code-2-L1\" data-line=\"1\"><span class=\"token punctuation\">{</span><span class=\"token property\">\"parameters\"</span><span class=\"token operator\">:</span><span class=\"token punctuation\">{</span><span class=\"token property\">\"image\"</span><span class=\"token operator\">:</span><span class=\"token string\">\"C:/Images/demo.png\"</span><span class=\"token punctuation\">,</span><span class=\"token property\">\"tasks\"</span><span class=\"token operator\">:</span><span class=\"token punctuation\">[</span><span class=\"token string\">\"metadata\"</span><span class=\"token punctuation\">,</span><span class=\"token string\">\"manipulation\"</span><span class=\"token punctuation\">,</span><span class=\"token string\">\"forensic\"</span><span class=\"token punctuation\">]</span><span class=\"token punctuation\">,</span><span class=\"token property\">\"frame\"</span><span class=\"token operator\">:</span><span class=\"token number\">0</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">}</span></span></code></pre></div><p>Poll <code>cy_get_job</code> with the returned job ID. Use <code>cy_export_job</code> to retain the JSON file when the analysis completes, then call <code>cy_finish_task</code> to release the task files.</p>\n",
+      "text": "Embed the library # Build and install the engine with CMake, then point CMAKE_PREFIX_PATH at the installation directory in the consuming project. cmake Copy find_package ( CyImageLab CONFIG REQUIRED ) target_link_libraries ( my_app PRIVATE CyImageLab::CyImageLab ) With a C++20 compiler, include <cyimagelab/cyimagelab.hpp> , open an image with Image::open , then call Engine::analyze . report_json(report, false) includes map dimensions and omits numeric samples. Regions use decoded pixel coordinates and byte offsets refer to the original file. CyImageLab::UI supplies embeddable CyUI panels. Enable CYIMAGELAB_BUILD_APP to build the Windows workbench and its MCP launcher. Optional analyzers and codecs are configured separately. Run a report through MCP # Configure your MCP client to start CyImageLabMCP.exe with the mcp argument. Call op_analyze_image with parameters.image , optionally parameters.reference , and choose parameters.tasks and parameters.frame . The path must be accessible to the host running the tool. json Copy { \"parameters\" : { \"image\" : \"C:/Images/demo.png\" , \"tasks\" : [ \"metadata\" , \"manipulation\" , \"forensic\" ] , \"frame\" : 0 } } Poll cy_get_job with the returned job ID. Use cy_export_job to retain the JSON file when the analysis completes, then call cy_finish_task to release the task files. find_package(CyImageLab CONFIG REQUIRED) target_link_libraries(my_app PRIVATE CyImageLab::CyImageLab) {\"parameters\":{\"image\":\"C:/Images/demo.png\",\"tasks\":[\"metadata\",\"manipulation\",\"forensic\"],\"frame\":0}}",
+      "headings": [
+        {
+          "id": "library",
+          "text": "Embed the library",
+          "level": 2
+        },
+        {
+          "id": "mcp",
+          "text": "Run a report through MCP",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "L2",
+        "code-2-L1"
+      ],
+      "languages": [
+        "cmake",
+        "json"
+      ],
+      "code": "find_package(CyImageLab CONFIG REQUIRED)\ntarget_link_libraries(my_app PRIVATE CyImageLab::CyImageLab)\n{\"parameters\":{\"image\":\"C:/Images/demo.png\",\"tasks\":[\"metadata\",\"manipulation\",\"forensic\"],\"frame\":0}}",
+      "assets": [],
+      "links": [],
+      "kind": "guide"
+    },
+    {
+      "id": "overview",
+      "title": "Get started with CyImageLab",
+      "description": "Open an image, run a forensic analysis and export its report.",
+      "section": "Workspace",
+      "order": 0,
+      "revision": "1",
+      "locale": "en",
+      "html": "<p>CyImageLab examines image files and pixels. Its Windows workspace combines a summary, individual tools and a viewer for evidence maps and annotations.</p>\n<h2 id=\"first-analysis\">Open and analyze an image<a class=\"heading-anchor\" href=\"#/en/overview/first-analysis\" aria-label=\"Link to Open and analyze an image\">#</a></h2><ol>\n<li>Open <code>CyImageLab.exe</code> and choose <strong>Open an image</strong>, or drop a file in the window.</li>\n<li>In <strong>Overview and report</strong>, select the analyses to run and choose <strong>Analyze</strong>.</li>\n<li>Select a result to read the findings, diagnostics and available maps. Use <strong>Image</strong>, <strong>Map</strong> or <strong>Overlay</strong> to inspect the areas in context. The overlay opacity is adjustable.</li>\n<li>Choose <strong>Export report</strong> to save JSON. Enable <strong>Export map samples</strong> in Settings if you need the numeric values as well as the map dimensions.</li>\n</ol>\n<p><strong>Settings</strong> lists available components and what each unavailable analyzer needs. For a file with multiple frames, select the frame in <strong>View</strong> before analyzing it.</p>\n<h2 id=\"read-the-summary\">Read the summary<a class=\"heading-anchor\" href=\"#/en/overview/read-the-summary\" aria-label=\"Link to Read the summary\">#</a></h2><p>Review provenance and file structure before interpreting pixel-based signals. A valid C2PA manifest can establish what the signer declared. Trust in the signer is a separate field. A missing manifest leaves provenance undetermined. Detector scores, JPEG errors and repeated blocks can help choose areas to inspect. Codec settings, resizing and image content can all affect those measurements.</p>\n<ul>\n<li><a href=\"#/en/forensics/file-structure\">Inspect the file and pixels</a></li>\n<li><a href=\"#/en/vision/send-a-preview\">Describe images and locate objects</a></li>\n<li><a href=\"#/en/integration/library\">Integrate the library or automate with MCP</a></li>\n</ul>\n",
+      "text": "CyImageLab examines image files and pixels. Its Windows workspace combines a summary, individual tools and a viewer for evidence maps and annotations. Open and analyze an image # Open CyImageLab.exe and choose Open an image , or drop a file in the window. In Overview and report , select the analyses to run and choose Analyze . Select a result to read the findings, diagnostics and available maps. Use Image , Map or Overlay to inspect the areas in context. The overlay opacity is adjustable. Choose Export report to save JSON. Enable Export map samples in Settings if you need the numeric values as well as the map dimensions. Settings lists available components and what each unavailable analyzer needs. For a file with multiple frames, select the frame in View before analyzing it. Read the summary # Review provenance and file structure before interpreting pixel-based signals. A valid C2PA manifest can establish what the signer declared. Trust in the signer is a separate field. A missing manifest leaves provenance undetermined. Detector scores, JPEG errors and repeated blocks can help choose areas to inspect. Codec settings, resizing and image content can all affect those measurements. Inspect the file and pixels Describe images and locate objects Integrate the library or automate with MCP",
+      "headings": [
+        {
+          "id": "first-analysis",
+          "text": "Open and analyze an image",
+          "level": 2
+        },
+        {
+          "id": "read-the-summary",
+          "text": "Read the summary",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "languages": [],
+      "code": "",
+      "assets": [],
+      "links": [
+        "#/en/forensics/file-structure",
+        "#/en/vision/send-a-preview",
+        "#/en/integration/library"
+      ],
+      "kind": "guide"
+    },
+    {
+      "id": "vision",
+      "title": "Vision and model settings",
+      "description": "Choose a vision provider, display annotations and configure optional local models.",
+      "section": "Workspace",
+      "parent": "overview",
+      "order": 2,
+      "revision": "1",
+      "locale": "en",
+      "html": "<h2 id=\"send-a-preview\">Send an image preview<a class=\"heading-anchor\" href=\"#/en/vision/send-a-preview\" aria-label=\"Link to Send an image preview\">#</a></h2><ol>\n<li>Open an image and choose <strong>AI vision</strong> in the menu bar.</li>\n<li>Select a provider. Enter the exact model ID and check the endpoint. For a custom address, set the API-key environment variable name explicitly when required. Set the value in the environment before launching the application.</li>\n<li>Enter an optional question and choose <strong>Send preview</strong>. The selected service receives a PNG preview of the decoded frame and the prompt. Local HTTP is supported on loopback. Remote endpoints use HTTPS.</li>\n<li>Read the returned description in the vision result and select an annotation to locate it on the frame. The model estimates the boxes. Use the forensic report for provenance and modification evidence.</li>\n</ol>\n<p>CyToolsCore provides the provider catalogue and runs the request. The dialogue supports Chat Completions compatible services, Ollama, OpenAI, Anthropic, OpenRouter, LM Studio and llama.cpp.</p>\n<h2 id=\"local-models\">Configure local analysis models<a class=\"heading-anchor\" href=\"#/en/vision/local-models\" aria-label=\"Link to Configure local analysis models\">#</a></h2><p>Open <strong>Settings → Models</strong> to download and enable a profile, then run the relevant analysis again. Local inference needs a Python environment with the dependencies for the selected profile. Choose the Python executable and CPU or CUDA device, and check the model cache path in Settings. The catalogue describes the model artifacts, their licenses and the hashes used on download.</p>\n<p>Florence-2 and Qwen2.5-VL describe images. DDA and UnivFD contribute synthetic-image scores. CAT-Net and SAFIRE produce localization signals. Watermark Anything can look for its associated watermark patterns. The available profiles and weights depend on the configured catalogue.</p>\n",
+      "text": "Send an image preview # Open an image and choose AI vision in the menu bar. Select a provider. Enter the exact model ID and check the endpoint. For a custom address, set the API-key environment variable name explicitly when required. Set the value in the environment before launching the application. Enter an optional question and choose Send preview . The selected service receives a PNG preview of the decoded frame and the prompt. Local HTTP is supported on loopback. Remote endpoints use HTTPS. Read the returned description in the vision result and select an annotation to locate it on the frame. The model estimates the boxes. Use the forensic report for provenance and modification evidence. CyToolsCore provides the provider catalogue and runs the request. The dialogue supports Chat Completions compatible services, Ollama, OpenAI, Anthropic, OpenRouter, LM Studio and llama.cpp. Configure local analysis models # Open Settings → Models to download and enable a profile, then run the relevant analysis again. Local inference needs a Python environment with the dependencies for the selected profile. Choose the Python executable and CPU or CUDA device, and check the model cache path in Settings. The catalogue describes the model artifacts, their licenses and the hashes used on download. Florence-2 and Qwen2.5-VL describe images. DDA and UnivFD contribute synthetic-image scores. CAT-Net and SAFIRE produce localization signals. Watermark Anything can look for its associated watermark patterns. The available profiles and weights depend on the configured catalogue.",
+      "headings": [
+        {
+          "id": "send-a-preview",
+          "text": "Send an image preview",
+          "level": 2
+        },
+        {
+          "id": "local-models",
+          "text": "Configure local analysis models",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "languages": [],
+      "code": "",
+      "assets": [],
+      "links": [],
+      "kind": "guide"
+    },
+    {
+      "id": "forensics",
+      "title": "Structure du fichier et outils manuels",
+      "description": "Lire les octets d’origine et paramétrer une mesure forensique.",
+      "section": "Espace de travail",
+      "parent": "overview",
+      "order": 1,
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"file-structure\">Examiner la structure du fichier<a class=\"heading-anchor\" href=\"#/fr/forensics/file-structure\" aria-label=\"Lien vers Examiner la structure du fichier\">#</a></h2><p>Ouvrez <strong>Structure du fichier</strong> et sélectionnez un bloc pour lire son rôle, son adresse, sa taille et les champs décodés. L’explorateur affiche les octets en hexadécimal et en texte imprimable. Accédez à une adresse décimale ou hexadécimale, ou exportez un bloc ou la plage affichée. Pour un PNG, le CRC compare les octets du bloc à la somme de contrôle enregistrée. L’explorateur d’octets est aussi disponible en dehors des inspections structurées PNG, JPEG, WebP et GIF.</p>\n<figure data-cydoc-module=\"image\" data-cydoc-id=\"png-structure\" data-config=\"{&quot;id&quot;:&quot;png-structure&quot;,&quot;src&quot;:&quot;assets/png-structure.png&quot;,&quot;title&quot;:&quot;Examiner un bloc texte PNG&quot;,&quot;alt&quot;:&quot;CyImageLab affiche l’adresse, le CRC et les octets d’origine d’un bloc texte PNG dans un fichier de démonstration.&quot;,&quot;controls&quot;:&quot;minimal&quot;}\"><img src=\"assets/png-structure.png\" alt=\"CyImageLab affiche l’adresse, le CRC et les octets d’origine d’un bloc texte PNG dans un fichier de démonstration.\" loading=\"lazy\" decoding=\"async\"></figure><h2 id=\"manual-tools\">Utiliser un outil manuel<a class=\"heading-anchor\" href=\"#/fr/forensics/manual-tools\" aria-label=\"Lien vers Utiliser un outil manuel\">#</a></h2><p>Choisissez un outil dans le menu de gauche, réglez ses paramètres et lancez-le. Consultez les <strong>Réglages</strong> pour connaître les composants facultatifs nécessaires.</p>\n<table>\n<thead>\n<tr>\n<th>Outil</th>\n<th>Éléments à examiner</th>\n</tr>\n</thead>\n<tbody><tr>\n<td>Écarts JPEG et balayage des qualités</td>\n<td>Recherchez des différences entre zones à une ou plusieurs qualités de recompression. Les détails fins et les textures peuvent aussi produire des écarts marqués.</td>\n</tr>\n<tr>\n<td>Comparaison pixel par pixel</td>\n<td>Ouvrez une référence de mêmes dimensions pour comparer les pixels. Alignez les deux images avant d’interpréter un écart généralisé.</td>\n</tr>\n<tr>\n<td>Bruit, blocs répétés et spectre fréquentiel</td>\n<td>Examinez les variations spatiales, les blocs identiques sur la grille d’analyse ou les motifs périodiques. Le spectre utilise des coordonnées fréquentielles.</td>\n</tr>\n<tr>\n<td>Plan de bits et extraction</td>\n<td>Choisissez les canaux, les positions des bits et l’ordre de parcours. Un motif apparent constitue une piste. Les conversions peuvent modifier les octets extraits.</td>\n</tr>\n<tr>\n<td>Statistiques GPU par tuile et analyseurs installés</td>\n<td>Lancez l’analyse choisie avec les ressources configurées. Les outils GPU dépendent de la compilation, du pilote et du compilateur de shaders.</td>\n</tr>\n</tbody></table>\n<p>Consultez le panneau d’interprétation de l’outil pendant la comparaison des cartes. Les cartes spatiales se superposent à la frame décodée. Le spectre fréquentiel se compare visuellement et ses positions représentent des fréquences.</p>\n",
+      "text": "Examiner la structure du fichier # Ouvrez Structure du fichier et sélectionnez un bloc pour lire son rôle, son adresse, sa taille et les champs décodés. L’explorateur affiche les octets en hexadécimal et en texte imprimable. Accédez à une adresse décimale ou hexadécimale, ou exportez un bloc ou la plage affichée. Pour un PNG, le CRC compare les octets du bloc à la somme de contrôle enregistrée. L’explorateur d’octets est aussi disponible en dehors des inspections structurées PNG, JPEG, WebP et GIF. Utiliser un outil manuel # Choisissez un outil dans le menu de gauche, réglez ses paramètres et lancez-le. Consultez les Réglages pour connaître les composants facultatifs nécessaires. Outil Éléments à examiner Écarts JPEG et balayage des qualités Recherchez des différences entre zones à une ou plusieurs qualités de recompression. Les détails fins et les textures peuvent aussi produire des écarts marqués. Comparaison pixel par pixel Ouvrez une référence de mêmes dimensions pour comparer les pixels. Alignez les deux images avant d’interpréter un écart généralisé. Bruit, blocs répétés et spectre fréquentiel Examinez les variations spatiales, les blocs identiques sur la grille d’analyse ou les motifs périodiques. Le spectre utilise des coordonnées fréquentielles. Plan de bits et extraction Choisissez les canaux, les positions des bits et l’ordre de parcours. Un motif apparent constitue une piste. Les conversions peuvent modifier les octets extraits. Statistiques GPU par tuile et analyseurs installés Lancez l’analyse choisie avec les ressources configurées. Les outils GPU dépendent de la compilation, du pilote et du compilateur de shaders. Consultez le panneau d’interprétation de l’outil pendant la comparaison des cartes. Les cartes spatiales se superposent à la frame décodée. Le spectre fréquentiel se compare visuellement et ses positions représentent des fréquences.",
+      "headings": [
+        {
+          "id": "file-structure",
+          "text": "Examiner la structure du fichier",
+          "level": 2
+        },
+        {
+          "id": "manual-tools",
+          "text": "Utiliser un outil manuel",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "languages": [],
+      "code": "",
+      "assets": [
+        "assets/png-structure.png"
+      ],
+      "links": [],
+      "kind": "media",
+      "revision": "d27d3e8a10d3"
+    },
+    {
+      "id": "integration",
+      "title": "Intégration C++ et MCP",
+      "description": "Embarquer le moteur C++20 ou lancer des rapports locaux via CyToolsCore.",
+      "section": "Intégration",
+      "order": 3,
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"library\">Intégrer la bibliothèque<a class=\"heading-anchor\" href=\"#/fr/integration/library\" aria-label=\"Lien vers Intégrer la bibliothèque\">#</a></h2><p>Compilez et installez le moteur avec CMake, puis ajoutez le dossier d’installation à <code>CMAKE_PREFIX_PATH</code> dans le projet consommateur.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>cmake</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-cmake\"><span class=\"code-line\" id=\"L1\" data-line=\"1\"><span class=\"token keyword\">find_package</span><span class=\"token punctuation\">(</span>CyImageLab CONFIG REQUIRED<span class=\"token punctuation\">)</span></span><span class=\"code-line\" id=\"L2\" data-line=\"2\"><span class=\"token keyword\">target_link_libraries</span><span class=\"token punctuation\">(</span>my_app <span class=\"token namespace\">PRIVATE</span> <span class=\"token inserted class-name\">CyImageLab::CyImageLab</span><span class=\"token punctuation\">)</span></span></code></pre></div><p>Avec un compilateur C++20, incluez <code>&lt;cyimagelab/cyimagelab.hpp&gt;</code>, ouvrez une image avec <code>Image::open</code>, puis appelez <code>Engine::analyze</code>. <code>report_json(report, false)</code> inclut les dimensions des cartes et omet leurs valeurs numériques. Les régions emploient les coordonnées des pixels décodés et les adresses en octets se rapportent au fichier d’origine.</p>\n<p><code>CyImageLab::UI</code> fournit des panneaux CyUI intégrables. Activez <code>CYIMAGELAB_BUILD_APP</code> pour compiler l’atelier Windows et son lanceur MCP. Les analyseurs et codecs facultatifs se configurent séparément.</p>\n<h2 id=\"mcp\">Lancer un rapport via MCP<a class=\"heading-anchor\" href=\"#/fr/integration/mcp\" aria-label=\"Lien vers Lancer un rapport via MCP\">#</a></h2><p>Configurez votre client MCP pour démarrer <code>CyImageLabMCP.exe</code> avec l’argument <code>mcp</code>. Appelez <code>op_analyze_image</code> avec <code>parameters.image</code> et éventuellement <code>parameters.reference</code>, puis choisissez <code>parameters.tasks</code> et <code>parameters.frame</code>. Le chemin doit être accessible sur la machine qui héberge l’outil.</p>\n<div class=\"code-block\"><div class=\"code-toolbar\"><span>json</span><button type=\"button\" data-copy-code>Copier</button></div><pre><code class=\"language-json\"><span class=\"code-line\" id=\"code-2-L1\" data-line=\"1\"><span class=\"token punctuation\">{</span><span class=\"token property\">\"parameters\"</span><span class=\"token operator\">:</span><span class=\"token punctuation\">{</span><span class=\"token property\">\"image\"</span><span class=\"token operator\">:</span><span class=\"token string\">\"C:/Images/demo.png\"</span><span class=\"token punctuation\">,</span><span class=\"token property\">\"tasks\"</span><span class=\"token operator\">:</span><span class=\"token punctuation\">[</span><span class=\"token string\">\"metadata\"</span><span class=\"token punctuation\">,</span><span class=\"token string\">\"manipulation\"</span><span class=\"token punctuation\">,</span><span class=\"token string\">\"forensic\"</span><span class=\"token punctuation\">]</span><span class=\"token punctuation\">,</span><span class=\"token property\">\"frame\"</span><span class=\"token operator\">:</span><span class=\"token number\">0</span><span class=\"token punctuation\">}</span><span class=\"token punctuation\">}</span></span></code></pre></div><p>Interrogez <code>cy_get_job</code> avec l’identifiant renvoyé. Utilisez <code>cy_export_job</code> pour conserver le fichier JSON après l’analyse, puis appelez <code>cy_finish_task</code> pour libérer les fichiers de la tâche.</p>\n",
+      "text": "Intégrer la bibliothèque # Compilez et installez le moteur avec CMake, puis ajoutez le dossier d’installation à CMAKE_PREFIX_PATH dans le projet consommateur. cmake Copier find_package ( CyImageLab CONFIG REQUIRED ) target_link_libraries ( my_app PRIVATE CyImageLab::CyImageLab ) Avec un compilateur C++20, incluez <cyimagelab/cyimagelab.hpp> , ouvrez une image avec Image::open , puis appelez Engine::analyze . report_json(report, false) inclut les dimensions des cartes et omet leurs valeurs numériques. Les régions emploient les coordonnées des pixels décodés et les adresses en octets se rapportent au fichier d’origine. CyImageLab::UI fournit des panneaux CyUI intégrables. Activez CYIMAGELAB_BUILD_APP pour compiler l’atelier Windows et son lanceur MCP. Les analyseurs et codecs facultatifs se configurent séparément. Lancer un rapport via MCP # Configurez votre client MCP pour démarrer CyImageLabMCP.exe avec l’argument mcp . Appelez op_analyze_image avec parameters.image et éventuellement parameters.reference , puis choisissez parameters.tasks et parameters.frame . Le chemin doit être accessible sur la machine qui héberge l’outil. json Copier { \"parameters\" : { \"image\" : \"C:/Images/demo.png\" , \"tasks\" : [ \"metadata\" , \"manipulation\" , \"forensic\" ] , \"frame\" : 0 } } Interrogez cy_get_job avec l’identifiant renvoyé. Utilisez cy_export_job pour conserver le fichier JSON après l’analyse, puis appelez cy_finish_task pour libérer les fichiers de la tâche. find_package(CyImageLab CONFIG REQUIRED) target_link_libraries(my_app PRIVATE CyImageLab::CyImageLab) {\"parameters\":{\"image\":\"C:/Images/demo.png\",\"tasks\":[\"metadata\",\"manipulation\",\"forensic\"],\"frame\":0}}",
+      "headings": [
+        {
+          "id": "library",
+          "text": "Intégrer la bibliothèque",
+          "level": 2
+        },
+        {
+          "id": "mcp",
+          "text": "Lancer un rapport via MCP",
+          "level": 2
+        }
+      ],
+      "anchors": [
+        "L1",
+        "L2",
+        "code-2-L1"
+      ],
+      "languages": [
+        "cmake",
+        "json"
+      ],
+      "code": "find_package(CyImageLab CONFIG REQUIRED)\ntarget_link_libraries(my_app PRIVATE CyImageLab::CyImageLab)\n{\"parameters\":{\"image\":\"C:/Images/demo.png\",\"tasks\":[\"metadata\",\"manipulation\",\"forensic\"],\"frame\":0}}",
+      "assets": [],
+      "links": [],
+      "kind": "guide",
+      "revision": "dfb02dbac31f"
+    },
+    {
+      "id": "overview",
+      "title": "Premiers pas avec CyImageLab",
+      "description": "Ouvrir une image, lancer une analyse forensique et exporter son rapport.",
+      "section": "Espace de travail",
+      "order": 0,
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<p>CyImageLab examine les fichiers images et leurs pixels. Son application Windows combine une synthèse, des outils individuels et une visionneuse pour les cartes et annotations.</p>\n<h2 id=\"first-analysis\">Ouvrir et analyser une image<a class=\"heading-anchor\" href=\"#/fr/overview/first-analysis\" aria-label=\"Lien vers Ouvrir et analyser une image\">#</a></h2><ol>\n<li>Ouvrez <code>CyImageLab.exe</code> et choisissez <strong>Ouvrir une image</strong>, ou déposez un fichier dans la fenêtre.</li>\n<li>Dans <strong>Synthèse et rapport</strong>, sélectionnez les analyses à lancer et choisissez <strong>Analyser</strong>.</li>\n<li>Sélectionnez un résultat pour lire les constats, le diagnostic et les cartes disponibles. Utilisez <strong>Image</strong>, <strong>Carte</strong> ou <strong>Superposition</strong> pour examiner les zones dans leur contexte. L’opacité de la superposition est réglable.</li>\n<li>Choisissez <strong>Exporter le rapport</strong> pour enregistrer le JSON. Activez <strong>Exporter les valeurs des cartes</strong> dans les paramètres si vous avez besoin des valeurs numériques en plus des dimensions.</li>\n</ol>\n<p>Les <strong>Réglages</strong> indiquent quels composants sont disponibles et ce qu’il manque à chaque analyseur indisponible. Pour un fichier comprenant plusieurs frames, choisissez la frame dans <strong>Affichage</strong> avant de l’analyser.</p>\n<h2 id=\"read-the-summary\">Lire la synthèse<a class=\"heading-anchor\" href=\"#/fr/overview/read-the-summary\" aria-label=\"Lien vers Lire la synthèse\">#</a></h2><p>Examinez la provenance et la structure du fichier avant d’interpréter les signaux de pixels. Un manifeste C2PA valide peut établir ce que le signataire a déclaré. La confiance accordée au signataire figure dans un champ distinct. En l’absence de manifeste, la provenance reste indéterminée. Les scores des détecteurs, les écarts JPEG et les blocs répétés aident à choisir des zones à inspecter. Le codec, le redimensionnement et le contenu de l’image peuvent tous influer sur ces mesures.</p>\n<ul>\n<li><a href=\"#/fr/forensics/file-structure\">Examiner le fichier et les pixels</a></li>\n<li><a href=\"#/fr/vision/send-a-preview\">Décrire les images et localiser les objets</a></li>\n<li><a href=\"#/fr/integration/library\">Intégrer la bibliothèque ou automatiser via MCP</a></li>\n</ul>\n",
+      "text": "CyImageLab examine les fichiers images et leurs pixels. Son application Windows combine une synthèse, des outils individuels et une visionneuse pour les cartes et annotations. Ouvrir et analyser une image # Ouvrez CyImageLab.exe et choisissez Ouvrir une image , ou déposez un fichier dans la fenêtre. Dans Synthèse et rapport , sélectionnez les analyses à lancer et choisissez Analyser . Sélectionnez un résultat pour lire les constats, le diagnostic et les cartes disponibles. Utilisez Image , Carte ou Superposition pour examiner les zones dans leur contexte. L’opacité de la superposition est réglable. Choisissez Exporter le rapport pour enregistrer le JSON. Activez Exporter les valeurs des cartes dans les paramètres si vous avez besoin des valeurs numériques en plus des dimensions. Les Réglages indiquent quels composants sont disponibles et ce qu’il manque à chaque analyseur indisponible. Pour un fichier comprenant plusieurs frames, choisissez la frame dans Affichage avant de l’analyser. Lire la synthèse # Examinez la provenance et la structure du fichier avant d’interpréter les signaux de pixels. Un manifeste C2PA valide peut établir ce que le signataire a déclaré. La confiance accordée au signataire figure dans un champ distinct. En l’absence de manifeste, la provenance reste indéterminée. Les scores des détecteurs, les écarts JPEG et les blocs répétés aident à choisir des zones à inspecter. Le codec, le redimensionnement et le contenu de l’image peuvent tous influer sur ces mesures. Examiner le fichier et les pixels Décrire les images et localiser les objets Intégrer la bibliothèque ou automatiser via MCP",
+      "headings": [
+        {
+          "id": "first-analysis",
+          "text": "Ouvrir et analyser une image",
+          "level": 2
+        },
+        {
+          "id": "read-the-summary",
+          "text": "Lire la synthèse",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "languages": [],
+      "code": "",
+      "assets": [],
+      "links": [
+        "#/fr/forensics/file-structure",
+        "#/fr/vision/send-a-preview",
+        "#/fr/integration/library"
+      ],
+      "kind": "guide",
+      "revision": "274ade27f0e8"
+    },
+    {
+      "id": "vision",
+      "title": "Vision et réglage des modèles",
+      "description": "Choisir un fournisseur de vision, afficher les annotations et régler les modèles locaux facultatifs.",
+      "section": "Espace de travail",
+      "parent": "overview",
+      "order": 2,
+      "sourceRevision": "1",
+      "locale": "fr",
+      "html": "<h2 id=\"send-a-preview\">Envoyer un aperçu<a class=\"heading-anchor\" href=\"#/fr/vision/send-a-preview\" aria-label=\"Lien vers Envoyer un aperçu\">#</a></h2><ol>\n<li>Ouvrez une image et choisissez <strong>Vision IA</strong> dans la barre de menus.</li>\n<li>Sélectionnez un fournisseur. Saisissez l’identifiant exact du modèle et vérifiez l’adresse du service. Pour une adresse personnalisée, indiquez explicitement le nom de la variable de clé API si nécessaire. Définissez sa valeur dans l’environnement avant de lancer l’application.</li>\n<li>Saisissez une question facultative et choisissez <strong>Envoyer l’aperçu</strong>. Le service sélectionné reçoit un aperçu PNG de la frame décodée et la consigne. HTTP est disponible en boucle locale. Les services distants utilisent HTTPS.</li>\n<li>Lisez la description dans le résultat de vision et sélectionnez une annotation pour la situer sur la frame. Le modèle estime les cadres. Consultez le rapport forensique pour les indices de provenance et de modification.</li>\n</ol>\n<p>CyToolsCore fournit le catalogue des fournisseurs et exécute la requête. Le dialogue prend en charge les services compatibles Chat Completions, Ollama, OpenAI, Anthropic, OpenRouter, LM Studio et llama.cpp.</p>\n<h2 id=\"local-models\">Régler les modèles d’analyse locaux<a class=\"heading-anchor\" href=\"#/fr/vision/local-models\" aria-label=\"Lien vers Régler les modèles d’analyse locaux\">#</a></h2><p>Ouvrez <strong>Réglages → Modèles</strong> pour télécharger et activer un profil, puis relancez l’analyse correspondante. L’inférence locale nécessite un environnement Python doté des dépendances du profil choisi. Sélectionnez l’exécutable Python et le périphérique CPU ou CUDA, puis vérifiez le dossier du cache dans les réglages. Le catalogue indique les fichiers des modèles, leurs licences et les empreintes vérifiées au téléchargement.</p>\n<p>Florence-2 et Qwen2.5-VL décrivent les images. DDA et UnivFD fournissent des scores d’image de synthèse. CAT-Net et SAFIRE produisent des signaux de localisation. Watermark Anything recherche les motifs propres à ses filigranes. Les profils et poids disponibles dépendent du catalogue configuré.</p>\n",
+      "text": "Envoyer un aperçu # Ouvrez une image et choisissez Vision IA dans la barre de menus. Sélectionnez un fournisseur. Saisissez l’identifiant exact du modèle et vérifiez l’adresse du service. Pour une adresse personnalisée, indiquez explicitement le nom de la variable de clé API si nécessaire. Définissez sa valeur dans l’environnement avant de lancer l’application. Saisissez une question facultative et choisissez Envoyer l’aperçu . Le service sélectionné reçoit un aperçu PNG de la frame décodée et la consigne. HTTP est disponible en boucle locale. Les services distants utilisent HTTPS. Lisez la description dans le résultat de vision et sélectionnez une annotation pour la situer sur la frame. Le modèle estime les cadres. Consultez le rapport forensique pour les indices de provenance et de modification. CyToolsCore fournit le catalogue des fournisseurs et exécute la requête. Le dialogue prend en charge les services compatibles Chat Completions, Ollama, OpenAI, Anthropic, OpenRouter, LM Studio et llama.cpp. Régler les modèles d’analyse locaux # Ouvrez Réglages → Modèles pour télécharger et activer un profil, puis relancez l’analyse correspondante. L’inférence locale nécessite un environnement Python doté des dépendances du profil choisi. Sélectionnez l’exécutable Python et le périphérique CPU ou CUDA, puis vérifiez le dossier du cache dans les réglages. Le catalogue indique les fichiers des modèles, leurs licences et les empreintes vérifiées au téléchargement. Florence-2 et Qwen2.5-VL décrivent les images. DDA et UnivFD fournissent des scores d’image de synthèse. CAT-Net et SAFIRE produisent des signaux de localisation. Watermark Anything recherche les motifs propres à ses filigranes. Les profils et poids disponibles dépendent du catalogue configuré.",
+      "headings": [
+        {
+          "id": "send-a-preview",
+          "text": "Envoyer un aperçu",
+          "level": 2
+        },
+        {
+          "id": "local-models",
+          "text": "Régler les modèles d’analyse locaux",
+          "level": 2
+        }
+      ],
+      "anchors": [],
+      "languages": [],
+      "code": "",
+      "assets": [],
+      "links": [],
+      "kind": "guide",
+      "revision": "e7689d31fc11"
+    }
+  ]
+}

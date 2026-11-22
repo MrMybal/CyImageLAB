@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "protocolVersion": "1.0",
+  "id": "cy.imagelab",
+  "name": "CyImageLab",
+  "displayName": "CyImageLab",
+  "description": "Analyser les images locales et produire des rapports forensiques.",
+  "vendor": "Cyberalien",
+  "author": "Cyberalien",
+  "version": "0.5.0",
+  "executable": "CyImageLabMCP.exe",
+  "categories": ["image", "forensics"],
+  "capabilities": ["jobs", "multi-client", "cancellation"],
+  "platforms": [{"os": "Windows", "architecture": "x64", "status": "Supported", "computeBackends": ["CPU"]}],
+  "interfaces": ["CLI", "JSONL", "HTTP", "MCP"],
+  "concurrency": {"policy": "Sequential", "maxWorkers": 1},
+  "operations": [
+    {
+      "id": "analyze_image",
+      "name": "Analyse forensique",
+      "description": "Analyse une image locale et exporte un rapport JSON. Les cartes sont décrites sans leurs échantillons.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "image": {"type": "string", "minLength": 1},
+          "reference": {"type": "string", "minLength": 1},
+          "frame": {"type": "integer", "minimum": 0, "maximum": 100000, "default": 0},
+          "tasks": {
+            "type": "array", "minItems": 1, "maxItems": 10,
+            "items": {"type": "string", "enum": ["metadata", "provenance", "manipulation", "camera", "synthetic", "hidden-data", "barcode", "ocr", "vision", "forensic"]},
+            "default": ["metadata", "manipulation", "forensic"]
+          }
+        },
+        "required": ["image"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {"type": "string", "description": "Nom du fichier analysé."},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "results": {"type": "array", "description": "Résultats détaillés des analyses exécutées."},
+          "reportFile": {"type": "string", "x-cy-kind": "File", "description": "Rapport application/json. Exporter le job pour conserver le fichier."}
+        },
+        "required": ["name", "sha256", "results", "reportFile"]
+      },
+      "canRunAsync": true,
+      "canCancel": true,
+      "supportsProgress": false,
+      "supportedBackends": [],
+      "permissions": []
+    },
+    {
+      "id": "describe_image",
+      "name": "Description et annotations IA",
+      "description": "Décrit l’aperçu explicitement envoyé depuis le dialogue Vision IA et repère les éléments visibles.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {"image": {"type": "string", "minLength": 1}},
+        "required": ["image"],
+        "additionalProperties": false
+      },
+      "outputSchema": {"type": "object", "required": ["status", "vision"]},
+      "canRunAsync": true,
+      "canCancel": true,
+      "supportsProgress": false,
+      "supportedBackends": [],
+      "permissions": ["vision.send"]
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+# Application CyImageLab
+
+`CyImageLab.exe` ouvre les images et les références, lance les analyses en arrière-plan et affiche les rapports, cartes et annotations avec le module CyUI. L’application accepte aussi un fichier en argument ou par glisser-déposer.
+
+- **Synthèse et rapport** lance les analyses cochées et regroupe leurs résultats par sujet. Sélectionner un résultat pour voir ce que l’analyse mesure et comment interpréter ses indices. Une déclaration C2PA de génération ou de retouche suppose une validation `Valid` ou `Trusted`. Les scores DDA et UnivFD s’affichent comme scores bruts. Le résumé met en évidence les valeurs à partir de 0,70 et indique une divergence si un autre détecteur est à 0,30 ou moins. L’export JSON inclut la synthèse, les résultats et les dimensions des cartes. Le menu **Paramètres** permet d’ajouter leurs valeurs numériques.
+- **Structure du fichier** affiche les blocs des fichiers PNG, JPEG, WebP et GIF avec leur rôle, leur adresse et leur taille. Les contrôles indiquent les CRC des blocs PNG et les octets éventuels après la fin du flux. L’explorateur permet d’aller à une adresse décimale ou hexadécimale, de lire les octets en hexadécimal et en texte imprimable, puis d’exporter un bloc ou la plage affichée en `.bin`. Sur un autre format, l’explorateur d’octets reste accessible.
+- **Indices de retouche**, **Données cachées** et **Analyseurs locaux** regroupent les outils manuels dans le menu de gauche. Chaque outil affiche ses paramètres, son bouton d’exécution et des indications pour lire son résultat. La différence pixel à pixel demande une référence de mêmes dimensions. Le GPU peut être choisi pour les cartes compatibles. **Analyseur installé** lance un analyseur ou un plugin précis.
+- Pour chaque carte, la visionneuse propose **Carte** et **Superposition**. L’opacité se règle dans la visionneuse. Les cartes de capteur, de compression et les statistiques par tuile suivent leurs positions originales. Le spectre peut se superposer pour une comparaison visuelle avec l’image.
+- **Réglages** affiche les analyses disponibles et les composants requis. Les onglets **Modèles** et **Outils locaux** permettent de régler Python, le cache, les modèles activés et les chemins des outils. **Télécharger et activer** récupère et vérifie les poids du modèle choisi. Les modèles déjà présents dans le cache sont proposés sans téléchargement.
+
+## Compiler sous Windows
+
+Depuis un terminal développeur Visual Studio avec CMake 3.24 ou supérieur et Ninja.
+Définissez `CYTOOLS_SOURCE_DIR` et `CYUI_SOURCE_DIR` vers vos copies de CyToolsCore et CyUI. Préparez l’environnement Python de CyToolsCore et placez sa dépendance de compilation CyMCPSDK à côté de son dépôt ou indiquez-la au script avec `--core-sdk-source`.
+
+~~~powershell
+& "$env:CYTOOLS_SOURCE_DIR/.venv/Scripts/python.exe" app/cytools/build_vision_core.py `
+  --source "$env:CYTOOLS_SOURCE_DIR" --output out/cytoolscore-vision-wheels
+
+cmake -S . -B out/desktop -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+  -DCYIMAGELAB_BUILD_APP=ON `
+  -DCYIMAGELAB_CYUI_SOURCE_DIR="$env:CYUI_SOURCE_DIR" `
+  -DCYIMAGELAB_CYTOOLS_SOURCE_DIR="$env:CYTOOLS_SOURCE_DIR" `
+  -DCYIMAGELAB_CYTOOLS_WHEEL="$PWD/out/cytoolscore-vision-wheels/cytools_core-0.14.1+vision.1-py3-none-win_amd64.whl"
+cmake --build out/desktop
+ctest --test-dir out/desktop --output-on-failure
+cmake --install out/desktop --prefix out/desktop-install --component CyImageLabApp
+.\out\desktop-install\bin\CyImageLab.exe
+~~~
+
+Conserver `CyImageLab-data` et `Documentation` à côté des exécutables. Ouvrir le manuel avec **Aide → Manuel utilisateur** ou **F1**. Le paquet autonome de base utilise Direct3D 11 et les codecs Windows installés en complément du décodeur du moteur. ImageMagick peut étendre cette couverture. Le support RAW capteur, HEIF, code-barres et GPU suit les options CMake et les dépendances du moteur. Les décodeurs peuvent exposer des frames supplémentaires dans **Affichage → Frame**.
+
+L’option `CYIMAGELAB_BUILD_APP` est désactivée par défaut. Le moteur et le module CyUI peuvent être intégrés séparément. La compilation de l’application utilise le wheel Windows x64 de CyToolsCore `0.14.1+vision.1` et un environnement CPython Windows x64 avec ses dépendances. Le script prépare une copie du commit de référence de CyToolsCore, applique [le correctif de vision](cytools/cytoolscore-vision.patch), puis construit le wheel. CyToolsCore intègre CyMCPSDK pendant cette étape. Une fois le wheel préparé, CMake n’a besoin que de CyToolsCore et de son environnement Python pour ce runtime. `CYIMAGELAB_CYTOOLS_WHEEL` et `CYIMAGELAB_CYTOOLS_PYTHON` définissent leurs emplacements. Le Python privé est livré dans `CyImageLab-data/cytools/runtime`.
+
+## Décrire et annoter une image
+
+Après avoir ouvert une image, choisir **Vision IA**, sélectionner un fournisseur et saisir l’identifiant exact d’un modèle multimodal. Les options incluent Ollama, LM Studio, llama.cpp, les services compatibles Chat Completions, ainsi que les API OpenAI, Anthropic et OpenRouter. La réponse apparaît dans les résultats de vision. Les annotations sont remappées sur les coordonnées de la frame.
+
+**Envoyer l’aperçu** transmet le PNG généré à partir des pixels décodés et la consigne au service sélectionné. Les coordonnées fournies par le modèle sont approximatives. Pour les fournisseurs hébergés, démarrer l’application avec la variable de clé API du fournisseur déjà définie. Une adresse personnalisée peut utiliser une variable explicitement choisie dans le dialogue. La connexion demande HTTPS pour les hôtes distants et accepte HTTP en boucle locale.
+
+Le catalogue et les requêtes de vision utilisent l’API native de CyToolsCore. Le job renvoie la description et les coordonnées à CyUI. `CyImageLabWorker.exe` exécute les analyses forensiques locales et prépare les modèles locaux demandés par la CLI. La description externe est déclenchée depuis le dialogue **Vision IA**. L’analyse locale reste accessible via MCP, y compris avec les modèles déjà configurés.
+
+## Utiliser le serveur MCP local
+
+Le client MCP lance `CyImageLabMCP.exe` avec la commande `mcp`. CyToolsCore présente l’opération `analyze_image` sous le nom `op_analyze_image`. Elle reçoit le chemin local de l’image, une référence facultative, les tâches et la frame. CyToolsCore importe les fichiers dans la tâche et retourne l’identifiant du job. `cy_get_job` permet de lire les résultats et `cy_export_job` de conserver le rapport JSON avant `cy_finish_task`. Le rapport contient les constats, les champs et les dimensions des cartes.
+
+~~~json
+{
+  "mcpServers": {
+    "cyimagelab": {
+      "command": "D:/chemin/bin/CyImageLabMCP.exe",
+      "args": ["mcp"]
+    }
+  }
+}
+~~~
+
+Exemple d’arguments pour `op_analyze_image`.
+
+~~~json
+{"parameters":{"image":"D:/images/source.jpg","tasks":["metadata","manipulation","forensic"],"frame":0}}
+~~~
+
+Avec `--stdio IMAGE [REFERENCE]`, l’opérateur fixe les fichiers au démarrage et le client fournit seulement `tasks` et `frame` dans `parameters`. Les transports et commandes supplémentaires de CyToolsCore sont accessibles via `CyImageLabMCP.exe --help`.
+
+Le contrat CyToolsCore couvre l’analyse par tâches et la description externe du dialogue Vision IA. Les outils manuels et les exports de plages binaires restent accessibles dans CyUI et via le moteur C++20. Le catalogue et les poids locaux restent gérés par le mécanisme existant de CyImageLab.
+
+## Mise à jour du paquet Windows
+
+Extraire le ZIP dans un nouveau dossier et démarrer `bin/CyImageLab.exe`. Les licences sont fournies dans `LICENCES`, dans les notices produit et dans les métadonnées des dépendances Python. Pour reprendre une installation portable, transférer son `bin/CyImageLab-data/config.json` si ses chemins sont encore valides. Pour revenir à la version précédente, relancer son exécutable depuis son dossier d’origine.
+
+Le paquet compilé avec Visual Studio contient les DLL redistribuables Microsoft Visual C++ à côté du Python privé. Elles servent à charger le transport natif du wheel CyToolsCore.
+
+## Paramètres et modèles locaux
+
+Les réglages sont enregistrés dans `%LOCALAPPDATA%/CyImageLab/config.json`. Une copie portable peut placer son propre `config.json` dans `CyImageLab-data`. Les deux exécutables acceptent aussi `--config CHEMIN` en priorité. Les chemins relatifs du JSON sont résolus depuis le dossier de ce fichier. Un exemplaire minimal figure dans [config.example.json](config.example.json).
+
+| Paramètres | Rôle |
+| --- | --- |
+| `language`, `theme` | Langue `en` ou `fr` et thème CyUI initial. |
+| `ai` | Fournisseur et paramètres initiaux du dialogue Vision IA. `credential_env` contient le nom facultatif de la variable d’environnement. |
+| `imagemagick`, `exiftool`, `c2patool`, `tesseract` | Chemins des outils locaux facultatifs. `c2pa_trust`, `ocr_languages` et `tessdata` complètent ces réglages. |
+| `libraw`, `libheif` | Bibliothèques dynamiques des analyseurs natifs si l’option correspondante a été activée à la compilation. |
+| `glslang`, `shader_language` | Compilateur et langage `glsl` ou `hlsl` pour les analyses GPU si le moteur a été compilé avec Vulkan. |
+| `plugins` | Tableau de chemins de plugins natifs à charger explicitement. |
+| `python`, `device`, `model_profiles`, `sam_refiner` | Interpréteur, périphérique et profils d’analyse locale activés. `sam_refiner` s’applique à Florence-2 et Qwen2.5-VL. |
+| `model_cache`, `catalog`, `worker` | Cache des poids et chemins facultatifs pour remplacer le catalogue ou le worker fourni. |
+
+Les poids des modèles locaux sont téléchargés séparément. Inviter l’application à les utiliser avec le tableau `model_profiles`. CAT-Net, WAM et SAFIRE figurent dans le catalogue. Le téléchargement vérifie la taille et le SHA-256 de chaque fichier. Les modèles nécessitent aussi un environnement Python configuré pour le profil choisi.
+
+~~~powershell
+.\out\desktop-install\bin\CyImageLabMCP.exe --download-model catnet-v2
+.\out\desktop-install\bin\CyImageLabMCP.exe --download-model wam-mit
+.\out\desktop-install\bin\CyImageLabMCP.exe --download-model safire
+~~~

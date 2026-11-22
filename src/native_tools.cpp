@@ -1,0 +1,282 @@
+#include <cyimagelab/tools.hpp>
+
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <winhttp.h>
+
+#include "temp.hpp"
+
+#include <algorithm>
+#include <array>
+#include <limits>
+#include <utility>
+
+namespace cyimagelab {
+namespace {
+
+class Handle {
+public:
+    explicit Handle(HANDLE value = nullptr) : value_(value) {}
+    Handle(const Handle&) = delete;
+    Handle& operator=(const Handle&) = delete;
+    ~Handle() { if (*this) CloseHandle(value_); }
+    explicit operator bool() const noexcept { return value_ && value_ != INVALID_HANDLE_VALUE; }
+    HANDLE get() const noexcept { return value_; }
+
+private:
+    HANDLE value_;
+};
+
+class HttpHandle {
+public:
+    explicit HttpHandle(HINTERNET value) : value_(value) {}
+    HttpHandle(const HttpHandle&) = delete;
+    HttpHandle& operator=(const HttpHandle&) = delete;
+    ~HttpHandle() { if (value_) WinHttpCloseHandle(value_); }
+    explicit operator bool() const noexcept { return value_ != nullptr; }
+    HINTERNET get() const noexcept { return value_; }
+
+private:
+    HINTERNET value_;
+};
+
+class HandleList {
+public:
+    explicit HandleList(std::array<HANDLE, 3> handles) : handles_(handles) {
+        SIZE_T size = 0;
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+        if (size == 0) throw Error(ErrorCode::io, "Cannot determine the process attribute list size.");
+        buffer_.resize(size);
+        list_ = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(buffer_.data());
+        if (!InitializeProcThreadAttributeList(list_, 1, 0, &size)) {
+            throw Error(ErrorCode::io, "Cannot allocate a process attribute list.");
+        }
+        if (!UpdateProcThreadAttribute(list_, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles_.data(),
+                                       sizeof(handles_), nullptr, nullptr)) {
+            DeleteProcThreadAttributeList(list_);
+            throw Error(ErrorCode::io, "Cannot configure the process file handles.");
+        }
+    }
+    HandleList(const HandleList&) = delete;
+    HandleList& operator=(const HandleList&) = delete;
+    ~HandleList() { DeleteProcThreadAttributeList(list_); }
+    LPPROC_THREAD_ATTRIBUTE_LIST get() const noexcept { return list_; }
+
+private:
+    std::array<HANDLE, 3> handles_;
+    std::vector<std::byte> buffer_;
+    LPPROC_THREAD_ATTRIBUTE_LIST list_ = nullptr;
+};
+
+std::wstring quote(std::wstring_view arg) {
+    if (arg.find(L'\0') != std::wstring_view::npos) {
+        throw Error(ErrorCode::invalid_argument, "A process argument contains a NUL character.");
+    }
+    std::wstring result(1, L'"');
+    std::size_t slashes = 0;
+    for (const auto c : arg) {
+        if (c == L'\\') {
+            ++slashes;
+        } else {
+            result.append(c == L'"' ? slashes * 2 + 1 : slashes, L'\\');
+            result.push_back(c);
+            slashes = 0;
+        }
+    }
+    result.append(slashes * 2, L'\\');
+    result.push_back(L'"');
+    return result;
+}
+
+std::uintmax_t file_length(HANDLE handle) {
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(handle, &size)) throw Error(ErrorCode::io, "Cannot determine image tool output size.");
+    return static_cast<std::uintmax_t>(size.QuadPart);
+}
+
+std::vector<std::uint8_t> read_output(HANDLE handle, std::size_t limit) {
+    const auto size = file_length(handle);
+    if (size > limit) throw Error(ErrorCode::limit, "Image tool output exceeds its byte limit.");
+    LARGE_INTEGER beginning{};
+    if (!SetFilePointerEx(handle, beginning, nullptr, FILE_BEGIN)) {
+        throw Error(ErrorCode::io, "Cannot seek in image tool output.");
+    }
+    std::vector<std::uint8_t> output(static_cast<std::size_t>(size));
+    std::size_t offset = 0;
+    while (offset < output.size()) {
+        const auto length = static_cast<DWORD>(std::min(output.size() - offset, std::size_t{64 * 1024}));
+        DWORD count = 0;
+        if (!ReadFile(handle, output.data() + offset, length, &count, nullptr) || count == 0) {
+            throw Error(ErrorCode::io, "Cannot read image tool output.");
+        }
+        offset += count;
+    }
+    return output;
+}
+
+ProcessResult run_process(const ProcessRequest& request, const std::function<bool()>& cancelled) {
+    if (request.executable.empty() || !request.executable.is_absolute() ||
+        request.timeout <= std::chrono::milliseconds::zero() ||
+        request.timeout > std::chrono::hours(24)) {
+        throw Error(ErrorCode::invalid_argument, "An absolute executable path and a valid process timeout are required.");
+    }
+
+    detail::TempDirectory scratch;
+    const auto input = scratch.path("stdin");
+    const auto output = scratch.path("stdout");
+    const auto diagnostics = scratch.path("stderr");
+    detail::write_file(input, request.input);
+    SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    const Handle in(CreateFileW(input.c_str(), GENERIC_READ, FILE_SHARE_READ, &inherit, OPEN_EXISTING, 0, nullptr));
+    const Handle out(CreateFileW(output.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, &inherit,
+                                 CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY, nullptr));
+    const Handle err(CreateFileW(diagnostics.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, &inherit,
+                                 CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY, nullptr));
+    if (!in || !out || !err) throw Error(ErrorCode::io, "Cannot open the image tool streams.");
+
+    HandleList attributes({in.get(), out.get(), err.get()});
+    STARTUPINFOEXW startup{};
+    startup.StartupInfo.cb = sizeof(startup);
+    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    startup.StartupInfo.hStdInput = in.get();
+    startup.StartupInfo.hStdOutput = out.get();
+    startup.StartupInfo.hStdError = err.get();
+    startup.lpAttributeList = attributes.get();
+    auto command = quote(request.executable.native());
+    for (const auto& argument : request.arguments) command += L" " + quote(argument.native());
+    if (command.size() >= 32767) throw Error(ErrorCode::limit, "Image tool command line exceeds the Windows limit.");
+
+    const Handle job(CreateJobObjectW(nullptr, nullptr));
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!job || !SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits))) {
+        throw Error(ErrorCode::io, "Cannot configure the image tool process job.");
+    }
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(request.executable.c_str(), command.data(), nullptr, nullptr, TRUE,
+                        EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr,
+                        scratch.directory().c_str(), &startup.StartupInfo, &process)) {
+        const auto error = GetLastError();
+        const auto code = (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) ?
+                          ErrorCode::unavailable : ErrorCode::io;
+        throw Error(code, "Cannot start the image tool. Windows error " + std::to_string(error) + ".");
+    }
+    const Handle child(process.hProcess);
+    const Handle thread(process.hThread);
+    if (!AssignProcessToJobObject(job.get(), child.get()) || ResumeThread(thread.get()) == DWORD(-1)) {
+        TerminateProcess(child.get(), 1);
+        WaitForSingleObject(child.get(), 1000);
+        throw Error(ErrorCode::io, "Cannot run the image tool in its process job.");
+    }
+
+    constexpr std::size_t max_diagnostic_bytes = 256 * 1024;
+    const auto deadline = std::chrono::steady_clock::now() + request.timeout;
+    while (true) {
+        const auto status = WaitForSingleObject(child.get(), 25);
+        if (status == WAIT_OBJECT_0) break;
+        if (cancelled && cancelled()) {
+            TerminateJobObject(job.get(), 1);
+            WaitForSingleObject(child.get(), 1000);
+            throw Error(ErrorCode::unavailable, "The image tool was cancelled.");
+        }
+        if (status != WAIT_TIMEOUT || std::chrono::steady_clock::now() >= deadline ||
+            file_length(out.get()) > request.max_output_bytes || file_length(err.get()) > max_diagnostic_bytes) {
+            TerminateJobObject(job.get(), 1);
+            WaitForSingleObject(child.get(), 1000);
+            throw Error(ErrorCode::limit, "Image tool exceeded its time or output limit.");
+        }
+    }
+    TerminateJobObject(job.get(), 1);
+    DWORD code = 0;
+    if (!GetExitCodeProcess(child.get(), &code)) throw Error(ErrorCode::io, "Cannot read image tool exit status.");
+    auto bytes = read_output(out.get(), request.max_output_bytes);
+    const auto stderr_bytes = read_output(err.get(), max_diagnostic_bytes);
+    return {static_cast<int>(code), std::move(bytes), {stderr_bytes.begin(), stderr_bytes.end()}};
+}
+
+void require_http(bool ok, std::string_view operation) {
+    if (!ok) throw Error(ErrorCode::io, std::string(operation) + " failed with Windows error " +
+                         std::to_string(GetLastError()) + ".");
+}
+
+void fetch_https(std::string_view url, const DownloadSink& sink) {
+    if (!url.starts_with("https://") || url.size() > 8192 || url.find('\0') != std::string_view::npos) {
+        throw Error(ErrorCode::invalid_argument, "A valid HTTPS URL is required.");
+    }
+    const auto size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, url.data(), static_cast<int>(url.size()),
+                                          nullptr, 0);
+    if (size <= 0) throw Error(ErrorCode::invalid_argument, "The HTTPS URL is not valid UTF-8.");
+    std::wstring wide_url(static_cast<std::size_t>(size), L'\0');
+    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, url.data(), static_cast<int>(url.size()), wide_url.data(), size);
+    URL_COMPONENTS components{};
+    components.dwStructSize = sizeof(components);
+    components.dwHostNameLength = components.dwUrlPathLength = components.dwExtraInfoLength = DWORD(-1);
+    components.dwUserNameLength = components.dwPasswordLength = DWORD(-1);
+    if (!WinHttpCrackUrl(wide_url.c_str(), static_cast<DWORD>(wide_url.size()), 0, &components) ||
+        components.nScheme != INTERNET_SCHEME_HTTPS || components.dwHostNameLength == 0 ||
+        components.dwUserNameLength != 0 || components.dwPasswordLength != 0) {
+        throw Error(ErrorCode::invalid_argument, "The HTTPS URL has an invalid host or credentials.");
+    }
+    const std::wstring host(components.lpszHostName, components.dwHostNameLength);
+    std::wstring path = components.dwUrlPathLength ?
+        std::wstring(components.lpszUrlPath, components.dwUrlPathLength) : L"/";
+    if (components.dwExtraInfoLength) path.append(components.lpszExtraInfo, components.dwExtraInfoLength);
+    const HttpHandle session(WinHttpOpen(L"CyImageLab/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
+    require_http(static_cast<bool>(session), "Creating an HTTPS session");
+    require_http(WinHttpSetTimeouts(session.get(), 10000, 15000, 30000, 30000), "Configuring HTTPS timeouts");
+    const HttpHandle connection(WinHttpConnect(session.get(), host.c_str(), components.nPort, 0));
+    require_http(static_cast<bool>(connection), "Connecting to the HTTPS host");
+    const HttpHandle request(WinHttpOpenRequest(connection.get(), L"GET", path.c_str(), nullptr,
+                                                WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
+    require_http(static_cast<bool>(request), "Creating the HTTPS request");
+    DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+    require_http(WinHttpSetOption(request.get(), WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy)),
+                 "Configuring HTTPS redirects");
+    require_http(WinHttpSetOption(request.get(), WINHTTP_OPTION_CLIENT_CERT_CONTEXT, WINHTTP_NO_CLIENT_CERT_CONTEXT, 0),
+                 "Disabling the use of a client certificate");
+    require_http(WinHttpSendRequest(request.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0),
+                 "Sending the HTTPS request");
+    require_http(WinHttpReceiveResponse(request.get(), nullptr), "Receiving the HTTPS response");
+    DWORD status = 0, length = sizeof(status);
+    require_http(WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                     WINHTTP_HEADER_NAME_BY_INDEX, &status, &length, WINHTTP_NO_HEADER_INDEX),
+                 "Reading the HTTPS status");
+    if (status != 200) throw Error(ErrorCode::io, "Model server returned HTTP " + std::to_string(status) + ".");
+    std::array<std::uint8_t, 64 * 1024> bytes{};
+    DWORD received = 0;
+    do {
+        require_http(WinHttpReadData(request.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &received),
+                     "Reading the HTTPS response");
+        if (received) sink(std::span(bytes).first(received));
+    } while (received);
+}
+
+} // namespace
+
+ProcessRunner native_process_runner() { return native_process_runner({}); }
+ProcessRunner native_process_runner(std::function<bool()> cancelled) {
+    return [cancelled = std::move(cancelled)](const ProcessRequest& request) {
+        return run_process(request, cancelled);
+    };
+}
+ModelFetcher native_https_fetcher() { return fetch_https; }
+
+} // namespace cyimagelab
+#else
+namespace cyimagelab {
+
+ProcessRunner native_process_runner() {
+    throw Error(ErrorCode::unavailable, "Supply a ProcessRunner on this platform.");
+}
+
+ProcessRunner native_process_runner(std::function<bool()>) { return native_process_runner(); }
+
+ModelFetcher native_https_fetcher() {
+    throw Error(ErrorCode::unavailable, "Supply a ModelFetcher on this platform.");
+}
+
+} // namespace cyimagelab
+#endif

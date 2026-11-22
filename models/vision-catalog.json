@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "profiles": [
+    {
+      "id": "florence-2-base",
+      "backend": "florence2",
+      "revision": "00921df66db728a9ceb750f5eca43e5c203a2051",
+      "source": "https://huggingface.co/florence-community/Florence-2-base",
+      "artifacts": [
+        {"file": "added_tokens.json", "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/added_tokens.json", "size": 22430, "sha256": "1d75deda84dfa81fb6c09301f3fed00f9695059568bbb1403a6bf299cd84fc37", "license": "MIT"},
+        {"file": "config.json", "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/config.json", "size": 2387, "sha256": "2a4dfe9885d183da121f239ada734bd700ee6908b650a7a25ab32eb104fe1d7a", "license": "MIT"},
+        {"file": "generation_config.json", "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/generation_config.json", "size": 292, "sha256": "0251459c49cc358ac033b5d4b8569e61ac22bde5d76be404b97a44cfb33fb12e", "license": "MIT"},
+        {"file": "merges.txt", "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/merges.txt", "size": 456318, "sha256": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5", "license": "MIT"},
+        {"file": "model.safetensors", "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/model.safetensors", "size": 463178864, "sha256": "62f3e696da74f8869a68ddb529a9b3e14eb25b21c592cb3dea6179bf944df6a0", "license": "MIT"},
+        {"file": "preprocessor_config.json", "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/preprocessor_config.json", "size": 603, "sha256": "1396ec5a0a7adfe1c04fb777b09e8ba753be6dbb5868212ab3c3ef39d91fe031", "license": "MIT"},
+        {"file": "processor_config.json", "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/processor_config.json", "size": 2264, "sha256": "cd0e3bf41a39b1276503fbd273bc03b9afc70d7a15ea681a92a1b4b77f858ee6", "license": "MIT"},
+        {"file": "special_tokens_map.json", "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/special_tokens_map.json", "size": 146627, "sha256": "72ff172dc769bc1551b1b4211628ce3271643bc60379e4da45d85a9be9332c39", "license": "MIT"},
+        {"file": "tokenizer.json", "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/tokenizer.json", "size": 3748144, "sha256": "3ad7001f773409abe6bba33eac92662611a73d72f459bda2f00d2a221dd31ce4", "license": "MIT"},
+        {"file": "tokenizer_config.json", "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/tokenizer_config.json", "size": 197922, "sha256": "cb5f80bd9afa767bb1bb798ee5f0a79eae45239b8e72506166b4218175a16723", "license": "MIT"},
+        {"file": "vocab.json", "url": "https://huggingface.co/florence-community/Florence-2-base/resolve/00921df66db728a9ceb750f5eca43e5c203a2051/vocab.json", "size": 798293, "sha256": "ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e", "license": "MIT"}
+      ]
+    },
+    {
+      "id": "qwen2.5-vl-7b",
+      "backend": "qwen25vl",
+      "revision": "cc594898137f460bfe9f0759e9844b3ce807cfb5",
+      "source": "https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct",
+      "artifacts": [
+        {"file": "chat_template.json", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct/resolve/cc594898137f460bfe9f0759e9844b3ce807cfb5/chat_template.json", "size": 1050, "sha256": "ad60d90252ed0b0705ba14e2d0ad0fec0beac1ea955642b54059b36052d8bc96", "license": "Apache-2.0"},
+        {"file": "config.json", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct/resolve/cc594898137f460bfe9f0759e9844b3ce807cfb5/config.json", "size": 1374, "sha256": "77d9ec7321cc572e3579e2c84799c9cadaded63c49ce93b101733349fc330c43", "license": "Apache-2.0"},
+        {"file": "generation_config.json", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct/resolve/cc594898137f460bfe9f0759e9844b3ce807cfb5/generation_config.json", "size": 216, "sha256": "0a3aea82869fe29f20dc95ccf3e2bcff380eca1f5ad6447a4a4b37110b08e43e", "license": "Apache-2.0"},
+        {"file": "merges.txt", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct/resolve/cc594898137f460bfe9f0759e9844b3ce807cfb5/merges.txt", "size": 1671839, "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3", "license": "Apache-2.0"},
+        {"file": "model-00001-of-00005.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct/resolve/cc594898137f460bfe9f0759e9844b3ce807cfb5/model-00001-of-00005.safetensors", "size": 3900233256, "sha256": "e97b877e47fde53a6c6e77aafb36e58e91ee9d95c4a3eeac6f1b5c0e6a1c986e", "license": "Apache-2.0"},
+        {"file": "model-00002-of-00005.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct/resolve/cc594898137f460bfe9f0759e9844b3ce807cfb5/model-00002-of-00005.safetensors", "size": 3864726320, "sha256": "a9a300a43b4724eee2abe7c18ceb26768d0ab011eb0cad19d9bfd2476a24d024", "license": "Apache-2.0"},
+        {"file": "model-00003-of-00005.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct/resolve/cc594898137f460bfe9f0759e9844b3ce807cfb5/model-00003-of-00005.safetensors", "size": 3864726424, "sha256": "111223d173e00bbee81cba1216fad28668df3476706b7fd26f4d5b50f8b3a507", "license": "Apache-2.0"},
+        {"file": "model-00004-of-00005.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct/resolve/cc594898137f460bfe9f0759e9844b3ce807cfb5/model-00004-of-00005.safetensors", "size": 3864733680, "sha256": "ef47f634fa57d46ee134edcc09f34085a47da1e16c12a2abe0d67118be6d72ed", "license": "Apache-2.0"},
+        {"file": "model-00005-of-00005.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct/resolve/cc594898137f460bfe9f0759e9844b3ce807cfb5/model-00005-of-00005.safetensors", "size": 1089994880, "sha256": "0c859795ad3a627a9b95bcb762e059d5b768a4a36fdd4affeff269d93fdecc67", "license": "Apache-2.0"},
+        {"file": "model.safetensors.index.json", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct/resolve/cc594898137f460bfe9f0759e9844b3ce807cfb5/model.safetensors.index.json", "size": 57619, "sha256": "73b333b0b16e5286ddba615d2caebcd495cf7e616f52eb217a81781393d79de9", "license": "Apache-2.0"},
+        {"file": "preprocessor_config.json", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct/resolve/cc594898137f460bfe9f0759e9844b3ce807cfb5/preprocessor_config.json", "size": 350, "sha256": "f2058c716eef96ccaed1cc1e2d0c08306b62586d535b28d9d08e691b2fab7ca0", "license": "Apache-2.0"},
+        {"file": "tokenizer.json", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct/resolve/cc594898137f460bfe9f0759e9844b3ce807cfb5/tokenizer.json", "size": 7031645, "sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539", "license": "Apache-2.0"},
+        {"file": "tokenizer_config.json", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct/resolve/cc594898137f460bfe9f0759e9844b3ce807cfb5/tokenizer_config.json", "size": 5702, "sha256": "4abd3520120e266da84c0864fee064d1fb10806f02225911a47253dd38dc5f56", "license": "Apache-2.0"},
+        {"file": "vocab.json", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct/resolve/cc594898137f460bfe9f0759e9844b3ce807cfb5/vocab.json", "size": 2776833, "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910", "license": "Apache-2.0"}
+      ]
+    },
+    {
+      "id": "qwen2.5-vl-32b",
+      "backend": "qwen25vl",
+      "revision": "7cfb30d71a1f4f49a57592323337a4a4727301da",
+      "source": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct",
+      "artifacts": [
+        {"file": "added_tokens.json", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/added_tokens.json", "size": 605, "sha256": "58b54bbe36fc752f79a24a271ef66a0a0830054b4dfad94bde757d851968060b", "license": "Apache-2.0"},
+        {"file": "chat_template.json", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/chat_template.json", "size": 1049, "sha256": "94174d7176c52a7192f96fc34eb2cf23c7c2059d63cdbfadca1586ba89731fb7", "license": "Apache-2.0"},
+        {"file": "config.json", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/config.json", "size": 1223, "sha256": "6a6152f97a7c91db7574ba13a6586fd2846438088befcce811511ad430d82280", "license": "Apache-2.0"},
+        {"file": "generation_config.json", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/generation_config.json", "size": 216, "sha256": "533f191cc257b7de37a4fccd0a7a1706d75e1aa660f93efaa54e5a2a9f9aace9", "license": "Apache-2.0"},
+        {"file": "merges.txt", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/merges.txt", "size": 1671853, "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5", "license": "Apache-2.0"},
+        {"file": "model-00001-of-00018.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model-00001-of-00018.safetensors", "size": 2755409624, "sha256": "64c2a870b88b235da239b0eee9360810d162c2eaa6c0a6318f33969d3e653e8f", "license": "Apache-2.0"},
+        {"file": "model-00002-of-00018.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model-00002-of-00018.safetensors", "size": 3916519128, "sha256": "d58b007f2a2a3104e243949b5533209087fb71528a801719a7ff87e1c5402a13", "license": "Apache-2.0"},
+        {"file": "model-00003-of-00018.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model-00003-of-00018.safetensors", "size": 3900847488, "sha256": "e4102551d61285941d4c628ef34beeeb2ecb66713b37756c4be31542b03c5546", "license": "Apache-2.0"},
+        {"file": "model-00004-of-00018.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model-00004-of-00018.safetensors", "size": 3900847488, "sha256": "20a6ff2c6b6ea5d7199ea0da7c39787f694d04068a1b5090c56e1b2cd2c8279c", "license": "Apache-2.0"},
+        {"file": "model-00005-of-00018.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model-00005-of-00018.safetensors", "size": 3900847536, "sha256": "3af4c2e3274e045d9b08bc92dda78b615c2e21aead1159f8193fe6d01b49b62c", "license": "Apache-2.0"},
+        {"file": "model-00006-of-00018.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model-00006-of-00018.safetensors", "size": 3900847536, "sha256": "8a47aa90e2e685110e9c82b4f468eac4116286c98090a1461275130ac5ac42ea", "license": "Apache-2.0"},
+        {"file": "model-00007-of-00018.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model-00007-of-00018.safetensors", "size": 3900847536, "sha256": "dcd94eb28bee42e2697dda0497eeafd04a6d10f686d966a18b77ec1b62c95cb9", "license": "Apache-2.0"},
+        {"file": "model-00008-of-00018.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model-00008-of-00018.safetensors", "size": 3900847536, "sha256": "5ed4aee864b479c6dfcafcfa10d11d511aaf8fefd95618325d03a6662aacf7ae", "license": "Apache-2.0"},
+        {"file": "model-00009-of-00018.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model-00009-of-00018.safetensors", "size": 3900847536, "sha256": "bd7a7666f7246c3bf5dae7b4709a3032deab6970ccbb3d4de9853e18dccd0a4f", "license": "Apache-2.0"},
+        {"file": "model-00010-of-00018.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model-00010-of-00018.safetensors", "size": 3900847536, "sha256": "23e22a974e698e049e0abf917747aa270b6f11202a4ef23feffba18534bdbb0d", "license": "Apache-2.0"},
+        {"file": "model-00011-of-00018.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model-00011-of-00018.safetensors", "size": 3900847536, "sha256": "2d9900a158e75ed10c9d271063283f356c998c9e94792eda2d5cf4eb1fd49bff", "license": "Apache-2.0"},
+        {"file": "model-00012-of-00018.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model-00012-of-00018.safetensors", "size": 3900847536, "sha256": "7d0005e8ea7c058a1a1c03f9b76937836fcfded52ae41876d2d6f8c0657343a9", "license": "Apache-2.0"},
+        {"file": "model-00013-of-00018.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model-00013-of-00018.safetensors", "size": 3900847536, "sha256": "792a18eb6999f1d0b9716292a894fe480ee0393d66c71468263b46d795e669ea", "license": "Apache-2.0"},
+        {"file": "model-00014-of-00018.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model-00014-of-00018.safetensors", "size": 3900847536, "sha256": "d3ef548f5c10161749d6833e8cfa45fb68785617c60b3babeaf6803359cb6640", "license": "Apache-2.0"},
+        {"file": "model-00015-of-00018.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model-00015-of-00018.safetensors", "size": 3900847536, "sha256": "f99201514697986e5a5408f7f42f0fecc45916385614f6af8eab37a64a0e0e06", "license": "Apache-2.0"},
+        {"file": "model-00016-of-00018.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model-00016-of-00018.safetensors", "size": 3900847536, "sha256": "e366d738ecd99a3f66d01a7a9bbaf8355cd70a9450c4d58f0f4f9b16159be1e4", "license": "Apache-2.0"},
+        {"file": "model-00017-of-00018.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model-00017-of-00018.safetensors", "size": 3900847536, "sha256": "92e355aac688513437bd1c087a855808e7cb83aea8f31d1ec0f08d31ce3bb29e", "license": "Apache-2.0"},
+        {"file": "model-00018-of-00018.safetensors", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model-00018-of-00018.safetensors", "size": 3098609680, "sha256": "87d7dddef2c079610e409a4372f29453382c6218687a9e1b9c04ae0359a880c2", "license": "Apache-2.0"},
+        {"file": "model.safetensors.index.json", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/model.safetensors.index.json", "size": 93115, "sha256": "43636311918da5a5996dacd09e9699545ed81d02898d21a55d9c37b03b93f7d6", "license": "Apache-2.0"},
+        {"file": "preprocessor_config.json", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/preprocessor_config.json", "size": 351, "sha256": "b768ac359f15303a500de73a5f218c266969156ed9822e86cdeb26fe4b690f2b", "license": "Apache-2.0"},
+        {"file": "special_tokens_map.json", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/special_tokens_map.json", "size": 613, "sha256": "76862e765266b85aa9459767e33cbaf13970f327a0e88d1c65846c2ddd3a1ecd", "license": "Apache-2.0"},
+        {"file": "tokenizer.json", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/tokenizer.json", "size": 11421896, "sha256": "9c5ae00e602b8860cbd784ba82a8aa14e8feecec692e7076590d014d7b7fdafa", "license": "Apache-2.0"},
+        {"file": "tokenizer_config.json", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/tokenizer_config.json", "size": 5702, "sha256": "4abd3520120e266da84c0864fee064d1fb10806f02225911a47253dd38dc5f56", "license": "Apache-2.0"},
+        {"file": "vocab.json", "url": "https://huggingface.co/Qwen/Qwen2.5-VL-32B-Instruct/resolve/7cfb30d71a1f4f49a57592323337a4a4727301da/vocab.json", "size": 2776833, "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910", "license": "Apache-2.0"}
+      ]
+    },
+    {
+      "id": "sam2.1-tiny",
+      "backend": "sam2",
+      "revision": "de431c4043854a71d8101e17995dfe596bf101a5",
+      "source": "https://huggingface.co/facebook/sam2.1-hiera-tiny",
+      "artifacts": [
+        {"file": "config.json", "url": "https://huggingface.co/facebook/sam2.1-hiera-tiny/resolve/de431c4043854a71d8101e17995dfe596bf101a5/config.json", "size": 5695, "sha256": "860aff9751b139d83a4ad7df1e5535416fded533e0ead02625edbefcb9953cce", "license": "Apache-2.0"},
+        {"file": "model.safetensors", "url": "https://huggingface.co/facebook/sam2.1-hiera-tiny/resolve/de431c4043854a71d8101e17995dfe596bf101a5/model.safetensors", "size": 155908064, "sha256": "48c14467e5cf9e51870511feb72c89688e82dd74523142c0538b663e193ac2a7", "license": "Apache-2.0"},
+        {"file": "preprocessor_config.json", "url": "https://huggingface.co/facebook/sam2.1-hiera-tiny/resolve/de431c4043854a71d8101e17995dfe596bf101a5/preprocessor_config.json", "size": 683, "sha256": "6ebf229ee259368ce4a8d4f2fe893a72b053023710853e257253939e601f583d", "license": "Apache-2.0"},
+        {"file": "processor_config.json", "url": "https://huggingface.co/facebook/sam2.1-hiera-tiny/resolve/de431c4043854a71d8101e17995dfe596bf101a5/processor_config.json", "size": 95, "sha256": "f8a68e865cfad115c1c2763f3d93eca7b1c622da06da2a9273eb437fb2389b6d", "license": "Apache-2.0"}
+      ]
+    },
+    {
+      "id": "dda",
+      "backend": "dda",
+      "revision": "4390d9023899196b437480bb6a441915ef5d816c",
+      "source": "https://huggingface.co/Junwei-Xi/Dual-Data-Alignment",
+      "artifacts": [
+        {"file": "DDA_ckpt.pth", "url": "https://huggingface.co/Junwei-Xi/Dual-Data-Alignment/resolve/4390d9023899196b437480bb6a441915ef5d816c/DDA_ckpt.pth", "size": 1255621296, "sha256": "b27a31d39374803ddeff02bfabb2be76e190b04300490cddfafb24f683f37e3e", "license": "Apache-2.0"}
+      ]
+    },
+    {
+      "id": "univfd",
+      "backend": "univfd",
+      "revision": "clip-32bd64288804-head-030495aea330",
+      "source": "https://huggingface.co/openai/clip-vit-large-patch14",
+      "artifacts": [
+        {"file": "config.json", "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/config.json", "size": 4519, "sha256": "8a09b467700c58138c29d53c605b34ebc69beaadd13274a8a2af8ad2c2f4032a", "license": "MIT"},
+        {"file": "model.safetensors", "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/model.safetensors", "size": 1710540580, "sha256": "a2bf730a0c7debf160f7a6b50b3aaf3703e7e88ac73de7a314903141db026dcb", "license": "MIT"},
+        {"file": "preprocessor_config.json", "url": "https://huggingface.co/openai/clip-vit-large-patch14/resolve/32bd64288804d66eefd0ccbe215aa642df71cc41/preprocessor_config.json", "size": 316, "sha256": "910e70b3956ac9879ebc90b22fb3bc8a75b6a0677814500101a4c072bd7857bd", "license": "MIT"},
+        {"file": "fc_weights.pth", "url": "https://raw.githubusercontent.com/WisconsinAIVision/UniversalFakeDetect/030495aea3300a8b54c0ec37ec7fe1dd7e63c619/pretrained_weights/fc_weights.pth", "size": 4083, "sha256": "477100745713bcc957beb2b40859536859b6483fd6301b3b9293151b194c7847", "license": "MIT"}
+      ]
+    },
+    {
+      "id": "catnet-v2",
+      "backend": "catnet2",
+      "revision": "2ced5df408b6e74ee83aa7f95c0792045fae4efc",
+      "source": "https://github.com/mjkwon2021/CAT-Net",
+      "artifacts": [
+        {"file": "CAT_full_v2.pth.tar", "url": "https://huggingface.co/jtz18/CAT-NET/resolve/2ced5df408b6e74ee83aa7f95c0792045fae4efc/CAT_full_v2.pth.tar", "size": 915503873, "sha256": "f82aaafdd1142775231feedcea0bb7027f7370561d9e8d107465454001865989", "license": "CC-BY-4.0"}
+      ]
+    },
+    {
+      "id": "wam-mit",
+      "backend": "wam",
+      "revision": "2c08af04d037d5667c02f6ddebbda9ff04581c3e",
+      "source": "https://github.com/facebookresearch/watermark-anything",
+      "artifacts": [
+        {"file": "wam_mit.pth", "url": "https://dl.fbaipublicfiles.com/watermark_anything/wam_mit.pth", "size": 377825938, "sha256": "90ef232384e023bd63245eb0c131abd69d2afc7b8f17a71ccedceb542bf009e2", "license": "MIT"}
+      ]
+    },
+    {
+      "id": "safire",
+      "backend": "safire",
+      "revision": "ec2af6af8c789fb6359493a3e352f89c6fd8107f",
+      "source": "https://github.com/mjkwon2021/SAFIRE",
+      "artifacts": [
+        {"file": "safire.pth", "url": "https://drive.usercontent.google.com/download?id=1KVbMC7z6eG7xDMoSbvelqD7JW3R0koSg&export=download&confirm=t", "size": 420798714, "sha256": "65bdf6880380162d57f77d71b3fd367c3f16aebca316f942a821da16e9225b12", "license": "CC-BY-4.0"}
+      ]
+    }
+  ]
+}

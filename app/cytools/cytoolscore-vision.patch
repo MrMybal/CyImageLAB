@@ -1,0 +1,328 @@
+diff --git a/Native/CMakeLists.txt b/Native/CMakeLists.txt
+--- a/Native/CMakeLists.txt
++++ b/Native/CMakeLists.txt
+@@ -1,5 +1,6 @@
+ cmake_minimum_required(VERSION 3.24)
+ project(CyToolsCommunication VERSION 0.14.1 LANGUAGES CXX)
++set(CYTOOLS_PACKAGE_VERSION "${PROJECT_VERSION}+vision.1")
+ include(GNUInstallDirs)
+ include(CMakePackageConfigHelpers)
+ set(CYTOOLS_CYMCP_REVISION "unknown" CACHE STRING "CyMCPSDK source revision")
+@@ -9,11 +10,11 @@
+   set(CYMCP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+   set(CYMCP_BUILD_CHAT_UI OFF CACHE BOOL "" FORCE)
+   set(CYMCP_BUILD_CHAT_APP OFF CACHE BOOL "" FORCE)
+-  set(CYMCP_BUILD_AI OFF CACHE BOOL "" FORCE)
++  set(CYMCP_BUILD_AI ON CACHE BOOL "" FORCE)
+   set(CYMCP_BUILD_LOCAL OFF CACHE BOOL "" FORCE)
+   add_subdirectory("${CYMCPSDK_SOURCE_DIR}" cymcp)
+ else()
+-  find_package(CyMCPSDK 0.7.1 CONFIG REQUIRED COMPONENTS Core Platform Http MCP)
++  find_package(CyMCPSDK 0.7.1 CONFIG REQUIRED COMPONENTS Core Platform Http MCP AI)
+ endif()
+ set(CYMODELHUB_BUILD_SERVICE OFF CACHE BOOL "" FORCE)
+ set(CYMODELHUB_BUILD_APP OFF CACHE BOOL "" FORCE)
+@@ -29,15 +30,15 @@
+   math(EXPR contract_offset "${contract_offset} + 8000")
+ endwhile()
+ configure_file(src/modelhub_contract.hpp.in generated/modelhub_contract.hpp @ONLY)
+-add_library(cytools_communication SHARED src/communication.cpp src/c_api.cpp src/modelhub.cpp)
++add_library(cytools_communication SHARED src/communication.cpp src/c_api.cpp src/modelhub.cpp src/vision.cpp)
+ add_library(CyTools::Communication ALIAS cytools_communication)
+ set_target_properties(cytools_communication PROPERTIES EXPORT_NAME Communication)
+ target_compile_features(cytools_communication PUBLIC cxx_std_20)
+ target_include_directories(cytools_communication PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+ target_link_libraries(cytools_communication PUBLIC CyMCP::Core CyMCP::MCP CyMCP::Http)
+-target_link_libraries(cytools_communication PRIVATE CyModelHub::Client)
++target_link_libraries(cytools_communication PRIVATE CyModelHub::Client CyMCP::AI)
+ target_include_directories(cytools_communication PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+-target_compile_definitions(cytools_communication PRIVATE CYTOOLS_COMMUNICATION_EXPORTS CYTOOLS_CYMCP_REVISION="${CYTOOLS_CYMCP_REVISION}" CYTOOLS_CORE_VERSION="${PROJECT_VERSION}")
++target_compile_definitions(cytools_communication PRIVATE CYTOOLS_COMMUNICATION_EXPORTS CYTOOLS_CYMCP_REVISION="${CYTOOLS_CYMCP_REVISION}" CYTOOLS_CORE_VERSION="${CYTOOLS_PACKAGE_VERSION}")
+ if(MSVC)
+   target_compile_options(cytools_communication PRIVATE /W4 /utf-8)
+   target_compile_definitions(cytools_communication PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+diff --git a/Native/include/cytools/c_api.h b/Native/include/cytools/c_api.h
+--- a/Native/include/cytools/c_api.h
++++ b/Native/include/cytools/c_api.h
+@@ -20,6 +20,11 @@
+ CYTOOLS_API const char* cytools_communication_call(void*, const char*);
+ CYTOOLS_API void cytools_communication_destroy(void*);
+ CYTOOLS_API const char* cytools_http_call(const char*);
++/* Trusted local vision clients only. Credentials are read from named environment variables.
++ * A cancellation callback, if supplied, may run on a native thread until the call returns. */
++typedef int (*cytools_provider_cancelled)(void* user);
++CYTOOLS_API const char* cytools_vision_providers(void);
++CYTOOLS_API const char* cytools_vision_describe(const char*, cytools_provider_cancelled, void* user);
+ /* Optional model hub client; JSON follows model-hub.schema.json. No service I/O at create.
+  * Handles must outlive all calls. Destroy does not stop the shared service. */
+ CYTOOLS_API void* cytools_modelhub_create(const char* options);
+diff --git a/Native/src/c_api.cpp b/Native/src/c_api.cpp
+--- a/Native/src/c_api.cpp
++++ b/Native/src/c_api.cpp
+@@ -1,6 +1,7 @@
+ #include <cytools/communication.hpp>
+ #include <cytools/modelhub.hpp>
+ #include <cymodelhub/client.hpp>
++#include "vision.hpp"
+ using namespace cytools;
+ namespace {
+ thread_local std::string returned;
+@@ -15,7 +16,7 @@
+ }
+ }
+ extern "C" {
+-const char* cytools_native_info(){static const auto info=Json{{"abi",1},{"version",CYTOOLS_CORE_VERSION},{"cymcp",cymcp::version},{"cymcpRevision",CYTOOLS_CYMCP_REVISION},{"modelHubClientRevision","3c69e5fd0b87d1e4640a6147d0120ff8c0d6a32e"}}.dump();return info.c_str();}
++const char* cytools_native_info(){static const auto info=Json{{"abi",1},{"version",CYTOOLS_CORE_VERSION},{"cymcp",cymcp::version},{"cymcpRevision",CYTOOLS_CYMCP_REVISION},{"modelHubClientRevision","3c69e5fd0b87d1e4640a6147d0120ff8c0d6a32e"},{"visionProviders",true}}.dump();return info.c_str();}
+ void* cytools_communication_create(cytools_callback callback,void* user){
+     if(!callback)return nullptr;
+     try{return new Communication([callback,user](const Json& request){
+@@ -42,6 +43,13 @@
+     auto request=cymcp::parse_json(text,cymcp::provider_message_limit);
+     return Communication::http_call(request.at("url"),request.value("token",std::string()),request.at("request"),request.value("timeoutMs",30000));
+ });}
++const char* cytools_vision_providers(){return protect(vision_providers);}
++const char* cytools_vision_describe(const char* text, cytools_provider_cancelled cancelled, void* user){
++    return protect([&]{
++        if(!text)throw cymcp::Error("InvalidParameters", "Vision request required");
++        return vision_describe(cymcp::parse_json(text, 24 * 1024 * 1024, 12), cancelled, user);
++    });
++}
+ void* cytools_modelhub_create(const char* text){
+     try { return new ModelHub(cymcp::parse_json(text ? text : "{}", cymcp::provider_message_limit)); }
+     catch(...) { return nullptr; }
+diff --git a/Native/src/vision.cpp b/Native/src/vision.cpp
+new file mode 100644
+--- /dev/null
++++ b/Native/src/vision.cpp
+@@ -0,0 +1,117 @@
++#include "vision.hpp"
++
++#include <cymcp/ai.hpp>
++
++#include <algorithm>
++#include <cstdlib>
++#include <thread>
++
++namespace cytools {
++namespace {
++
++constexpr std::size_t max_encoded_png = 4 * ((16 * 1024 * 1024 + 2) / 3);
++constexpr std::size_t max_reply_bytes = 64 * 1024;
++
++std::string read_credential(const std::string& name) {
++    if (name.empty()) return {};
++    if (name.size() > 511 || std::ranges::any_of(name, [](unsigned char value) {
++        return value < 32 || value == '=';
++    })) {
++        throw cymcp::Error("InvalidParameters", "Invalid credential environment variable name.");
++    }
++    const auto value = std::getenv(name.c_str());
++    return value ? value : "";
++}
++
++} // namespace
++
++Json vision_providers() {
++    auto catalog = Json::array();
++    for (const auto& row : cymcp::ProviderRegistry().describe()) {
++        const auto transport = row.at("transport").get<std::string>();
++        if (!row.at("available_capabilities").value("image_input", false)) continue;
++        if (transport != "responses-sse" && transport != "messages-sse" && transport != "chat-ndjson"
++            && transport != "chat-completions-sse") continue;
++        const auto& defaults = row.at("defaults");
++        const auto id = row.at("id").get<std::string>();
++        auto endpoint = defaults.value("base_url", std::string());
++        auto credential_env = defaults.value("credential_env", std::string());
++        if (id == "openai-compatible") {
++            if (endpoint.empty()) endpoint = "http://127.0.0.1:9931/v1";
++            credential_env.clear();
++        }
++        if (endpoint.empty()) continue;
++        catalog.push_back({{"id", id}, {"label", row.at("name")}, {"endpoint", endpoint},
++            {"credential_env", credential_env}, {"credential_required", row.at("authentication") == "api-key"}});
++    }
++    return catalog;
++}
++
++Json vision_describe(const Json& request, cytools_provider_cancelled cancelled, void* user) {
++    using namespace std::chrono_literals;
++    const auto& id = request.at("provider").get_ref<const std::string&>();
++    const auto& model = request.at("model").get_ref<const std::string&>();
++    const auto& address = request.at("endpoint").get_ref<const std::string&>();
++    const auto& png = request.at("imagePngBase64").get_ref<const std::string&>();
++    const auto& system = request.at("systemPrompt").get_ref<const std::string&>();
++    const auto& prompt = request.at("prompt").get_ref<const std::string&>();
++    if (model.find_first_not_of(" \t\r\n") == std::string::npos || model.size() > 511)
++        throw cymcp::Error("InvalidParameters", "Choose a vision model.");
++    if (!png.starts_with("iVBORw0KGgo") || png.size() > max_encoded_png || address.size() > 2047 ||
++        system.size() > 8192 || prompt.size() > 8192)
++        throw cymcp::Error("InvalidParameters", "Invalid image or vision request size.");
++    const auto endpoint = cymcp::parse_url(address);
++    if (endpoint.scheme != "https" && !endpoint.loopback)
++        throw cymcp::Error("InvalidParameters", "Remote vision endpoints require HTTPS.");
++    const auto catalog = vision_providers();
++    const auto entry = std::ranges::find_if(catalog, [&](const auto& item) { return item.at("id") == id; });
++    if (entry == catalog.end()) throw cymcp::Error("InvalidParameters", "Unknown vision provider.");
++    auto credential_env = request.value("credentialEnv", std::string());
++    const auto standard = cymcp::parse_url(entry->at("endpoint").get<std::string>());
++    if (credential_env.empty() && standard.scheme == endpoint.scheme && standard.host == endpoint.host
++        && standard.port == endpoint.port) {
++        credential_env = entry->at("credential_env").get<std::string>();
++    }
++    cymcp::ProviderConfig config;
++    config.api_key = read_credential(credential_env);
++    if (entry->at("credential_required") == true && config.api_key.empty()) {
++        const auto message = credential_env.empty() ? "Choose the credential environment variable for this endpoint."
++            : "Set the credential environment variable " + credential_env + ".";
++        throw cymcp::Error("MissingCredential", message);
++    }
++    config.settings = {{"base_url", address}, {"max_output_tokens", 4096},
++                       {"timeout_ms", 60000}, {"turn_timeout_ms", 180000}};
++    cymcp::CallContext context;
++    context.cancellation.deadline = cymcp::Clock::now() + 180s;
++    if (cancelled && cancelled(user)) context.cancellation.cancel();
++    std::jthread monitor;
++    if (cancelled) {
++        monitor = std::jthread([&](std::stop_token stop) {
++            while (!stop.stop_requested()) {
++                if (cancelled(user)) {
++                    context.cancellation.cancel();
++                    return;
++                }
++                std::this_thread::sleep_for(25ms);
++            }
++        });
++    }
++    try {
++        context.cancellation.check();
++        auto provider = cymcp::ProviderRegistry().create(id, config);
++        cymcp::Conversation conversation(std::move(provider), model, system);
++        conversation.connect({}, context);
++        auto reply = conversation.send(Json::array({cymcp::text_block(prompt),
++            {{"type", "image"}, {"mimeType", "image/png"}, {"data", png}}}), context);
++        conversation.disconnect();
++        if (reply.text.empty() || reply.text.size() > max_reply_bytes)
++            throw cymcp::Error("InvalidProviderReply", "The vision reply is empty or exceeds 64 KiB.");
++        return {{"text", std::move(reply.text)}};
++    } catch (const cymcp::Error& error) {
++        throw cymcp::Error(error.code, cymcp::redact_error_message(error.what(), {config.api_key}));
++    } catch (const std::exception& error) {
++        throw cymcp::Error("ProviderError", cymcp::redact_error_message(error.what(), {config.api_key}));
++    }
++}
++
++} // namespace cytools
+diff --git a/Native/src/vision.hpp b/Native/src/vision.hpp
+new file mode 100644
+--- /dev/null
++++ b/Native/src/vision.hpp
+@@ -0,0 +1,11 @@
++#pragma once
++
++#include <cytools/c_api.h>
++#include <cytools/communication.hpp>
++
++namespace cytools {
++
++Json vision_providers();
++Json vision_describe(const Json& request, cytools_provider_cancelled cancelled, void* user);
++
++}
+diff --git a/cytools_core/__init__.py b/cytools_core/__init__.py
+--- a/cytools_core/__init__.py
++++ b/cytools_core/__init__.py
+@@ -3,6 +3,6 @@
+ from .schema import load_manifest, validate_manifest, validate_parameters
+ from .runtime import Runtime, JobContext, CancellationToken
+ 
+-__version__ = "0.14.1"
++__version__ = "0.14.1+vision.1"
+ __all__ = ["Runtime", "JobContext", "CancellationToken", "CyToolError",
+            "load_manifest", "validate_manifest", "validate_parameters"]
+diff --git a/cytools_core/providers.py b/cytools_core/providers.py
+new file mode 100644
+--- /dev/null
++++ b/cytools_core/providers.py
+@@ -0,0 +1,45 @@
++"""Trusted local bindings for the vision providers in CyToolsCore's native library."""
++
++import ctypes
++import json
++
++from .errors import CyToolError
++from .transports._native import _result, library
++
++_CANCELLED = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p)
++
++
++def vision_providers():
++    """Return the native vision provider catalogue without contacting any endpoint."""
++    call = library().cytools_vision_providers
++    call.argtypes = []
++    call.restype = ctypes.c_char_p
++    return _result(call())
++
++
++def describe_image(*, provider, model, endpoint, image_png_base64, system_prompt, prompt,
++                   credential_env='', cancellation=None):
++    """Send a PNG and prompt using the selected native provider. Return the model's text."""
++    call = library().cytools_vision_describe
++    call.argtypes = [ctypes.c_char_p, _CANCELLED, ctypes.c_void_p]
++    call.restype = ctypes.c_char_p
++    request = {'provider': provider, 'model': model, 'endpoint': endpoint,
++               'imagePngBase64': image_png_base64, 'systemPrompt': system_prompt,
++               'prompt': prompt, 'credentialEnv': credential_env}
++
++    @_CANCELLED
++    def cancelled(_):
++        try:
++            cancellation.check()
++        except CyToolError:
++            return 1
++        return 0
++
++    if cancellation is not None:
++        cancellation.check()
++    try:
++        return _result(call(json.dumps(request).encode('utf-8'),
++                            cancelled if cancellation is not None else _CANCELLED(), None))['text']
++    finally:
++        if cancellation is not None:
++            cancellation.check()
+diff --git a/cytools_core/transports/_native.py b/cytools_core/transports/_native.py
+--- a/cytools_core/transports/_native.py
++++ b/cytools_core/transports/_native.py
+@@ -55,7 +55,8 @@
+             raise CyToolError('NativeDependencyMissing', 'Cannot load packaged native communication library') from exc
+         lib.cytools_native_info.restype = ctypes.c_char_p
+         info = json.loads(lib.cytools_native_info())
+-        if info.get('abi') != 1 or info.get('version') != '0.14.1':
++        from .. import __version__
++        if info.get('abi') != 1 or info.get('version') != __version__:
+             raise CyToolError('IncompatibleVersion', 'Native communication library does not match this Core')
+         lib.cytools_communication_create.argtypes = [_CALLBACK, ctypes.c_void_p]
+         lib.cytools_communication_create.restype = ctypes.c_void_p
+diff --git a/pyproject.toml b/pyproject.toml
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -4,7 +4,7 @@
+ 
+ [project]
+ name = "cytools-core"
+-version = "0.14.1"
++version = "0.14.1+vision.1"
+ description = "Portable CyTools v1 standard and standalone tool runtime"
+ requires-python = ">=3.11"
+ authors = [{name = "Cyberalien"}]
+diff --git a/scripts/build_native.py b/scripts/build_native.py
+--- a/scripts/build_native.py
++++ b/scripts/build_native.py
+@@ -28,7 +28,7 @@
+     if not cmake or not Path(cmake).is_file():
+         parser.error('Install CMake 3.24+ and a C++20 compiler')
+     configure = [cmake, '-S', str(root/'Native'), '-B', str(build)]
+-    if os.name == 'nt':
++    if os.name == 'nt' and os.environ.get('CMAKE_GENERATOR', 'Visual Studio').startswith('Visual Studio'):
+         configure += ['-A', 'x64']
+     configure += ['-DCMAKE_BUILD_TYPE=Release']
+     lock = json.loads((root/'Native/dependency.json').read_text('utf-8'))

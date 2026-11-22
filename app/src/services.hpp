@@ -1,0 +1,49 @@
+#pragma once
+
+#include <cyimagelab/cyimagelab.hpp>
+#include <cyimagelab/gpu.hpp>
+#include <cyimagelab/vision.hpp>
+#include <json.hpp>
+
+namespace cyimagelab::app {
+
+using Json = nlohmann::json;
+
+struct AppConfig {
+    Json data = Json::object();
+    std::filesystem::path data_directory;
+    std::filesystem::path profile_directory;
+    std::filesystem::path config_file;
+
+    [[nodiscard]] std::filesystem::path path(std::string_view key,
+                                             std::filesystem::path fallback = {}) const;
+};
+
+[[nodiscard]] std::filesystem::path executable_directory();
+[[nodiscard]] std::string path_utf8(const std::filesystem::path&);
+[[nodiscard]] std::filesystem::path utf8_path(std::string_view);
+[[nodiscard]] AppConfig load_config(const std::filesystem::path& override_path = {});
+void save_config(const AppConfig&);
+[[nodiscard]] std::filesystem::path tool_path(const AppConfig&, std::string_view key, std::string_view executable);
+[[nodiscard]] std::filesystem::path cache_directory(const AppConfig&);
+[[nodiscard]] std::vector<LocalModelProfile> model_profiles(const AppConfig&);
+[[nodiscard]] bool model_files_present(const AppConfig&, const LocalModelProfile&);
+
+class WorkspaceEngine {
+public:
+    explicit WorkspaceEngine(const AppConfig&);
+
+    Engine engine;
+    std::optional<ModelStore> model_store;
+    std::shared_ptr<const GpuForensics> gpu;
+    std::vector<std::string> diagnostics;
+};
+
+[[nodiscard]] std::shared_ptr<const Decoder> make_wic_decoder();
+[[nodiscard]] std::string encode_png_base64(std::size_t width, std::size_t height,
+                                             std::span<const std::uint8_t> rgba);
+void save_report(const std::filesystem::path& path, const Report& report, bool include_map_values);
+void save_byte_range(const std::filesystem::path&, const Image&, ByteRange);
+void install_model(const AppConfig&, std::string_view id);
+
+} // namespace cyimagelab::app
