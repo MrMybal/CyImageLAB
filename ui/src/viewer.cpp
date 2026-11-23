@@ -257,6 +257,74 @@ bool viewer_shortcut(ImGuiKey key) {
     return !io.WantTextInput && !io.KeyCtrl && ImGui::IsKeyPressed(key, false);
 }
 
+// Paired findings ("block.3.a" and "block.3.b") share the key "block.3".
+std::string_view pair_key(std::string_view id) {
+    return id.size() > 2 && (id.ends_with(".a") || id.ends_with(".b")) ? id.substr(0, id.size() - 2) : std::string_view{};
+}
+
+std::size_t partner_of(std::span<const Finding> findings, std::size_t index) {
+    const auto key = pair_key(findings[index].id);
+    if (key.empty()) return no_selection;
+    const auto matches = [&](std::size_t j) {
+        return j != index && j < findings.size() && findings[j].region && pair_key(findings[j].id) == key;
+    };
+    if (matches(index + 1)) return index + 1;
+    if (index && matches(index - 1)) return index - 1;
+    for (std::size_t j = 0; j < findings.size(); ++j) if (matches(j)) return j;
+    return no_selection;
+}
+
+ImVec2 centre(const ScreenBox& box) { return {(box.low.x + box.high.x) * 0.5f, (box.low.y + box.high.y) * 0.5f}; }
+
+// Every located finding as a faint outline, links between paired regions, and the selection on top.
+void draw_findings(ImDrawList& draw, const cyui::CanvasView& view, ImVec2 origin, Extent image,
+                   std::span<const Finding> findings, const Finding* selected) {
+    const auto& p = cyui::palette();
+    const auto clip = [&](Region region) {
+        region.width = std::min(region.width, image.width - std::min(region.x, image.width));
+        region.height = std::min(region.height, image.height - std::min(region.y, image.height));
+        return screen_box(view, origin, region);
+    };
+    std::size_t selected_index = no_selection;
+    std::size_t budget = 800;
+    for (std::size_t i = 0; i < findings.size() && budget; ++i) {
+        const auto& finding = findings[i];
+        if (&finding == selected) selected_index = i;
+        if (!finding.region || finding.region->x >= image.width || finding.region->y >= image.height) continue;
+        --budget;
+        const auto box = clip(*finding.region);
+        draw.AddRect(box.low, box.high, cyui::alpha(p.warning, 0.55f), 0, 0, cyui::dp(1));
+        if (finding.id.ends_with(".a")) {
+            const auto partner = partner_of(findings, i);
+            if (partner != no_selection && findings[partner].region->x < image.width &&
+                findings[partner].region->y < image.height) {
+                draw.AddLine(centre(box), centre(clip(*findings[partner].region)), cyui::alpha(p.warning, 0.45f), cyui::dp(1));
+            }
+        }
+    }
+    if (!selected || !selected->region) return;
+    if (selected_index == no_selection) {
+        outline(draw, view, origin, *selected->region, image, p.warning, true);
+        return;
+    }
+    const auto partner = partner_of(findings, selected_index);
+    if (partner != no_selection) {
+        const auto a = clip(*selected->region), b = clip(*findings[partner].region);
+        draw.AddLine(centre(a), centre(b), p.warning, cyui::dp(2));
+        outline(draw, view, origin, *findings[partner].region, image, p.info, true);
+    }
+    outline(draw, view, origin, *selected->region, image, p.warning, true);
+}
+
+void corner_label(ImDrawList& draw, ImVec2 position, const std::string& caption) {
+    const auto& p = cyui::palette();
+    const auto size = ImGui::CalcTextSize(caption.c_str());
+    const auto pad = cyui::dp(5, 3);
+    draw.AddRectFilled(position, {position.x + size.x + pad.x * 2, position.y + size.y + pad.y * 2},
+                       cyui::alpha(p.bg0, 0.85f), cyui::dp(3));
+    draw.AddText({position.x + pad.x, position.y + pad.y}, p.text, caption.c_str());
+}
+
 } // namespace
 
 ViewerHit draw_viewer(const char* id, ViewerState& state, const ViewerInput& input, ImVec2 size) {
@@ -272,10 +340,13 @@ ViewerHit draw_viewer(const char* id, ViewerState& state, const ViewerInput& inp
         placement->height <= original.height - placement->y &&
         (!tiles || (grid.width == 1 + (placement->width - 1) / tiles && grid.height == 1 + (placement->height - 1) / tiles));
     const auto overlay_area = aligned ? *placement : image_rectangle(original);
+    const bool can_compare = original.width && (reference.width || grid.width);
 
-    const ViewMode available_modes[]{ViewMode::original, ViewMode::map, ViewMode::overlay, ViewMode::reference};
-    const char* captions[]{"Image", "Map", "Overlay", "Reference"};
-    const bool enabled[]{original.width != 0, grid.width != 0, can_overlay, reference.width != 0};
+    const ViewMode available_modes[]{ViewMode::original, ViewMode::map, ViewMode::overlay, ViewMode::reference, ViewMode::compare};
+    const char* captions[]{"Image", "Map", "Overlay", "Reference", "Compare"};
+    const auto image_name = input.image_label.empty() ? text("Image") : std::string(input.image_label);
+    const auto reference_name = input.reference_label.empty() ? text("Reference") : std::string(input.reference_label);
+    const bool enabled[]{original.width != 0, grid.width != 0, can_overlay, reference.width != 0, can_compare};
     const bool visible = [&] {
         const cyui::ScopedVar padding(ImGuiStyleVar_WindowPadding, cyui::dp(6, 6));
         return ImGui::BeginChild(id, size, ImGuiChildFlags_Borders,
@@ -287,15 +358,15 @@ ViewerHit draw_viewer(const char* id, ViewerState& state, const ViewerInput& inp
             ImGui::EndChild();
             return hit;
         }
-        std::array<ViewMode, 4> modes{};
-        std::array<std::string, 4> names{};
-        std::array<const char*, 4> labels{};
+        std::array<ViewMode, 5> modes{};
+        std::array<std::string, 5> names{};
+        std::array<const char*, 5> labels{};
         int count = 0, selected = -1;
         for (std::size_t i = 0; i < std::size(enabled); ++i) {
             if (!enabled[i]) continue;
             if (state.mode == available_modes[i]) selected = count;
             modes[count] = available_modes[i];
-            names[count] = text(captions[i]);
+            names[count] = i == 0 ? image_name : i == 3 ? reference_name : text(captions[i]);
             labels[count] = names[count].c_str();
             ++count;
         }
@@ -305,14 +376,14 @@ ViewerHit draw_viewer(const char* id, ViewerState& state, const ViewerInput& inp
         const auto toolbar_width = ImGui::GetContentRegionAvail().x;
         const auto overlay_now = modes[selected] == ViewMode::overlay;
         const auto controls = cyui::dp(overlay_now ? 330.0f : 190.0f);
-        if (toolbar_width - controls > cyui::dp(250)) {
+        if (toolbar_width - controls > cyui::dp(300)) {
             cyui::segmented("##view-mode", labels.data(), count, &selected,
-                            std::min(cyui::dp(84.0f) * count, toolbar_width - controls));
+                            std::min(cyui::dp(88.0f) * count, toolbar_width - controls));
         } else {
             cyui::combo("##view-mode", &selected, labels.data(), count,
                         std::max(cyui::dp(90), std::min(cyui::dp(150), toolbar_width - controls)));
         }
-        if (ImGui::IsItemHovered()) cyui::tooltip(text("Image, analysis map, map over the image, or reference").c_str());
+        if (ImGui::IsItemHovered()) cyui::tooltip(text("Image, analysis map, map over the image, reference, or a comparison of two layers").c_str());
         state.mode = modes[selected];
         hit.mode = state.mode;
         ImGui::SameLine();
@@ -327,7 +398,9 @@ ViewerHit draw_viewer(const char* id, ViewerState& state, const ViewerInput& inp
         ImGui::SameLine(0, cyui::dp(2));
         if (cyui::iconButton(cyui::icon::viewAll, text("Fit image (F)").c_str())) state.fit();
         const auto overlay = state.mode == ViewMode::overlay;
-        const bool has_marks = input.vision || (input.finding && input.finding->region);
+        const auto comparing = state.mode == ViewMode::compare;
+        const bool located = std::ranges::any_of(input.findings, [](const Finding& f) { return f.region.has_value(); });
+        const bool has_marks = input.vision || located || (input.finding && input.finding->region);
         if (has_marks && (state.mode == ViewMode::original || overlay)) {
             ImGui::SameLine();
             cyui::toolbarSeparator();
@@ -346,6 +419,41 @@ ViewerHit draw_viewer(const char* id, ViewerState& state, const ViewerInput& inp
             cyui::sliderBar("##opacity", &state.overlay_opacity, 0.0f, 1.0f, "%.2f",
                             std::max(cyui::dp(60), std::min(cyui::dp(120), ImGui::GetContentRegionAvail().x)));
         }
+
+        // Comparison: which layer faces the image, and how.
+        if (!reference.width) state.compare_map = true;
+        if (!grid.width) state.compare_map = false;
+        if (comparing) {
+            const std::array style_names{text("Side by side"), text("Curtain"), text("Blink")};
+            const std::array style_labels{style_names[0].c_str(), style_names[1].c_str(), style_names[2].c_str()};
+            int style = static_cast<int>(state.compare_style);
+            cyui::segmented("##compare-style", style_labels.data(), 3, &style,
+                            std::min(cyui::dp(270), ImGui::GetContentRegionAvail().x * 0.6f));
+            state.compare_style = static_cast<CompareStyle>(std::clamp(style, 0, 2));
+            ImGui::SameLine();
+            if (reference.width && grid.width) {
+                const std::array with_names{reference_name, text("Map")};
+                const std::array with_labels{with_names[0].c_str(), with_names[1].c_str()};
+                int with = state.compare_map ? 1 : 0;
+                cyui::combo("##compare-with", &with, with_labels.data(), 2, cyui::dp(120));
+                state.compare_map = with == 1;
+                if (ImGui::IsItemHovered()) cyui::tooltip(text("Layer compared with the image").c_str());
+            } else {
+                cyui::textDim("%s %s", text("Image versus").c_str(), state.compare_map ? text("Map").c_str() : reference_name.c_str());
+            }
+            if (state.compare_style == CompareStyle::blink) {
+                ImGui::SameLine();
+                if (cyui::iconButton(state.blink_paused ? cyui::icon::play : cyui::icon::pause,
+                                     text(state.blink_paused ? "Resume blinking" : "Pause blinking").c_str())) {
+                    state.blink_paused = !state.blink_paused;
+                    state.blink_shows_b_ = false;
+                }
+            }
+            if (!state.compare_map && (reference.width != original.width || reference.height != original.height)) {
+                const cyui::ScopedFont small(nullptr, 0.9f);
+                cyui::textFaint("%s", text("The reference is stretched to the image size. Pixels do not correspond one to one.").c_str());
+            }
+        }
         if (overlay && !aligned) {
             const std::string_view name = input.layer.map->name;
             const cyui::ScopedFont small(nullptr, 0.9f);
@@ -358,16 +466,19 @@ ViewerHit draw_viewer(const char* id, ViewerState& state, const ViewerInput& inp
 
         const auto showing_reference = state.mode == ViewMode::reference;
         const auto standalone = state.mode == ViewMode::map;
-        const auto using_layer = standalone || overlay;
+        const auto side_by_side = comparing && state.compare_style == CompareStyle::side_by_side;
+        const auto using_layer = standalone || overlay || (comparing && state.compare_map);
         const auto size_px = standalone ? grid : showing_reference ? reference : original;
         const auto& image = showing_reference ? input.reference : input.image;
         const auto revision = standalone ? input.layer.revision : image.revision;
         const auto previous_domain = state.previous_mode_ == ViewMode::reference || state.previous_mode_ == ViewMode::map ?
             state.previous_mode_ : ViewMode::original;
         const auto domain = showing_reference || standalone ? state.mode : ViewMode::original;
+        const auto previous_split = state.previous_mode_ == ViewMode::compare && state.previous_style_ == CompareStyle::side_by_side;
         if (previous_domain != domain || state.width_ != size_px.width || state.height_ != size_px.height ||
-            revision != state.source_revision_) state.fit();
+            revision != state.source_revision_ || previous_split != side_by_side) state.fit();
         state.previous_mode_ = state.mode;
+        state.previous_style_ = state.compare_style;
         state.width_ = size_px.width;
         state.height_ = size_px.height;
         state.source_revision_ = revision;
@@ -388,7 +499,7 @@ ViewerHit draw_viewer(const char* id, ViewerState& state, const ViewerInput& inp
         const auto room = ImGui::GetContentRegionAvail();
         const auto status_height = ImGui::GetTextLineHeightWithSpacing() * (using_layer ? 2 : 1) + cyui::dp(2);
         const auto opacity = std::isfinite(state.overlay_opacity) ? std::clamp(state.overlay_opacity, 0.0f, 1.0f) : 0.6f;
-        const auto tile_side = overlay && aligned ? tiles : 0;
+        const auto tile_side = (overlay || comparing) && aligned ? tiles : 0;
         constexpr float min_zoom = 0.00001f, max_zoom = 64.0f;
         {
             cyui::CanvasOptions settings;
@@ -399,6 +510,8 @@ ViewerHit draw_viewer(const char* id, ViewerState& state, const ViewerInput& inp
                                      {room.x, std::max(cyui::dp(28), room.y - status_height)}, settings);
             const auto& frame = canvas.frame();
             auto& view = state.canvas_.view;
+            const auto gap = cyui::dp(3);
+            const auto half = side_by_side ? std::max(1.0f, (frame.bounds.max.x - frame.bounds.min.x - gap) * 0.5f) : 0.0f;
             if (frame.hovered) {
                 if (viewer_shortcut(ImGuiKey_F)) state.fit();
                 if (viewer_shortcut(ImGuiKey_1) || viewer_shortcut(ImGuiKey_Keypad1)) state.actual_size();
@@ -406,16 +519,18 @@ ViewerHit draw_viewer(const char* id, ViewerState& state, const ViewerInput& inp
                 if (viewer_shortcut(ImGuiKey_Minus) || viewer_shortcut(ImGuiKey_KeypadSubtract)) state.zoom_by(1 / 1.25);
             }
             if (state.fit_pending_ || (frame.hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))) {
+                auto available = frame.bounds.size();
+                if (side_by_side) available.x = half;
                 view.fit({0, 0}, {static_cast<double>(size_px.width), static_cast<double>(size_px.height)},
-                         frame.bounds.size(), cyui::dp(14));
+                         available, cyui::dp(14));
                 state.fit_pending_ = false;
                 state.zoom_target_ = state.zoom_factor_ = 0;
             }
             if (state.zoom_target_ > 0 || state.zoom_factor_ > 0) {
                 const auto target = state.zoom_target_ > 0 ? state.zoom_target_ : view.zoom * state.zoom_factor_;
-                const ImVec2 centre{(frame.bounds.min.x + frame.bounds.max.x) * 0.5f,
-                                    (frame.bounds.min.y + frame.bounds.max.y) * 0.5f};
-                view.zoomAt(centre, std::clamp(target, static_cast<double>(min_zoom), static_cast<double>(max_zoom)),
+                const ImVec2 centre_point{side_by_side ? frame.bounds.min.x + half * 0.5f : (frame.bounds.min.x + frame.bounds.max.x) * 0.5f,
+                                          (frame.bounds.min.y + frame.bounds.max.y) * 0.5f};
+                view.zoomAt(centre_point, std::clamp(target, static_cast<double>(min_zoom), static_cast<double>(max_zoom)),
                             frame.bounds.min);
                 state.zoom_target_ = state.zoom_factor_ = 0;
             }
@@ -423,56 +538,135 @@ ViewerHit draw_viewer(const char* id, ViewerState& state, const ViewerInput& inp
             const auto origin = frame.bounds.min;
             const auto area = image_rectangle(size_px);
             const auto box = screen_box(view, origin, area);
-            if (!standalone) {
-                checkerboard(draw, box, frame.bounds);
-                if (image.texture.texture) draw.AddImage(image.texture.texture, box.low, box.high,
-                                                        image.texture.uvMin, image.texture.uvMax);
-                else cyui::centredText(&draw, frame.bounds.min, frame.bounds.max, cyui::palette().textDim,
-                                        text("Preview unavailable").c_str());
-            }
-            if (using_layer && state.has_range_) {
-                const auto layer = standalone ? area : overlay_area;
-                const auto layer_box = screen_box(view, origin, layer);
-                draw_cells(draw, layer_box, frame.bounds, grid, [&](std::size_t x, std::size_t y) {
-                    return map_colour(input.layer.map->values[y * grid.width + x], state.range_,
-                                      input.layer.categorical, overlay, opacity);
-                }, 3500, view.zoom * tile_side);
-            }
 
-            if (!standalone && !showing_reference && state.annotations_visible) {
-                if (input.finding && input.finding->region) {
-                    outline(draw, view, origin, *input.finding->region, original, cyui::palette().warning, true);
+            // The compared layer B, drawn over `layer_origin` within `clip`.
+            const auto draw_b = [&](ImVec2 layer_origin, const cyui::Rect& clip) {
+                const auto b_box = screen_box(view, layer_origin, area);
+                if (!state.compare_map) {
+                    checkerboard(draw, b_box, clip);
+                    if (input.reference.texture.texture) {
+                        draw.AddImage(input.reference.texture.texture, b_box.low, b_box.high,
+                                      input.reference.texture.uvMin, input.reference.texture.uvMax);
+                    }
+                } else if (state.has_range_) {
+                    const auto visible_box = clip_box(b_box, clip);
+                    if (visible_box.low.x < visible_box.high.x && visible_box.low.y < visible_box.high.y)
+                        draw.AddRectFilled(visible_box.low, visible_box.high, cyui::palette().bg0);
+                    draw_cells(draw, screen_box(view, layer_origin, overlay_area), clip, grid, [&](std::size_t x, std::size_t y) {
+                        return map_colour(input.layer.map->values[y * grid.width + x], state.range_,
+                                          input.layer.categorical, false, 1);
+                    }, 3500, view.zoom * tile_side);
                 }
-                const auto* vision = input.vision;
-                if (vision && vision->width == original.width && vision->height == original.height &&
-                    (!input.image.pixels || vision->frame == input.image.pixels->frame)) {
-                    const ImageMask* mask = nullptr;
-                    if (input.annotation < vision->annotations.size()) {
-                        const auto& selected_annotation = vision->annotations[input.annotation];
-                        if (selected_annotation.mask && selected_annotation.mask->width == original.width &&
-                            selected_annotation.mask->height == original.height) mask = &*selected_annotation.mask;
+            };
+            const auto draw_a = [&](ImVec2 layer_origin, const cyui::Rect& clip) {
+                const auto a_box = screen_box(view, layer_origin, area);
+                checkerboard(draw, a_box, clip);
+                if (input.image.texture.texture) {
+                    draw.AddImage(input.image.texture.texture, a_box.low, a_box.high,
+                                  input.image.texture.uvMin, input.image.texture.uvMax);
+                }
+            };
+            const auto b_name = state.compare_map ? text("Map") : reference_name;
+            ImVec2 hover_origin = origin;
+
+            if (comparing) {
+                if (side_by_side) {
+                    const cyui::Rect left{frame.bounds.min, {frame.bounds.min.x + half, frame.bounds.max.y}};
+                    const cyui::Rect right{{frame.bounds.min.x + half + gap, frame.bounds.min.y}, frame.bounds.max};
+                    const ImVec2 right_origin{right.min.x, origin.y};
+                    draw.PushClipRect(left.min, left.max, true);
+                    draw_a(origin, left);
+                    draw.PopClipRect();
+                    draw.PushClipRect(right.min, right.max, true);
+                    draw_b(right_origin, right);
+                    draw.PopClipRect();
+                    draw.AddRectFilled({left.max.x, left.min.y}, {right.min.x, right.max.y}, cyui::palette().lineStrong);
+                    corner_label(draw, {left.min.x + cyui::dp(6), left.min.y + cyui::dp(6)}, "A · " + image_name);
+                    corner_label(draw, {right.min.x + cyui::dp(6), right.min.y + cyui::dp(6)}, "B · " + b_name);
+                    if (ImGui::GetIO().MousePos.x >= right.min.x) hover_origin = right_origin;
+                } else if (state.compare_style == CompareStyle::curtain) {
+                    const auto width = std::max(1.0f, box.high.x - box.low.x);
+                    if (frame.hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !state.canvas_.panning) {
+                        state.curtain = std::clamp((ImGui::GetIO().MousePos.x - box.low.x) / width, 0.0f, 1.0f);
                     }
-                    if (state.mask_ != mask || state.mask_revision_ != input.vision_revision) {
-                        state.mask_ = mask;
-                        state.mask_revision_ = input.vision_revision;
-                        state.mask_width_ = std::min<std::size_t>(96, original.width);
-                        state.mask_height_ = std::min<std::size_t>(96, original.height);
-                        state.mask_preview_ = mask ? mask_preview(*mask, {state.mask_width_, state.mask_height_}) :
-                                                     std::vector<std::uint8_t>{};
+                    const auto split = std::clamp(box.low.x + width * std::clamp(state.curtain, 0.0f, 1.0f),
+                                                  frame.bounds.min.x, frame.bounds.max.x);
+                    draw_a(origin, frame.bounds);
+                    const cyui::Rect right{{split, frame.bounds.min.y}, frame.bounds.max};
+                    draw.PushClipRect(right.min, right.max, true);
+                    draw_b(origin, right);
+                    draw.PopClipRect();
+                    const auto& p = cyui::palette();
+                    draw.AddLine({split, frame.bounds.min.y}, {split, frame.bounds.max.y}, p.accent, cyui::dp(2));
+                    const ImVec2 knob{split, (frame.bounds.min.y + frame.bounds.max.y) * 0.5f};
+                    draw.AddCircleFilled(knob, cyui::dp(8), p.accent);
+                    draw.AddText({knob.x - ImGui::CalcTextSize("<>").x * 0.5f, knob.y - ImGui::GetFontSize() * 0.5f},
+                                 p.accentText, "<>");
+                    corner_label(draw, {frame.bounds.min.x + cyui::dp(6), frame.bounds.min.y + cyui::dp(6)}, "A · " + image_name);
+                    const auto b_label = "B · " + b_name;
+                    corner_label(draw, {frame.bounds.max.x - ImGui::CalcTextSize(b_label.c_str()).x - cyui::dp(18),
+                                        frame.bounds.min.y + cyui::dp(6)}, b_label);
+                    if (frame.hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+                } else {
+                    const bool show_b = state.blink_paused ? state.blink_shows_b_ :
+                        std::fmod(ImGui::GetTime(), 1.2) >= 0.6;
+                    if (state.blink_paused && frame.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+                        state.blink_shows_b_ = !state.blink_shows_b_;
+                    if (show_b) draw_b(origin, frame.bounds);
+                    else draw_a(origin, frame.bounds);
+                    corner_label(draw, {frame.bounds.min.x + cyui::dp(6), frame.bounds.min.y + cyui::dp(6)},
+                                 show_b ? "B · " + b_name : "A · " + image_name);
+                }
+            } else {
+                if (!standalone) {
+                    checkerboard(draw, box, frame.bounds);
+                    if (image.texture.texture) draw.AddImage(image.texture.texture, box.low, box.high,
+                                                            image.texture.uvMin, image.texture.uvMax);
+                    else cyui::centredText(&draw, frame.bounds.min, frame.bounds.max, cyui::palette().textDim,
+                                            text("Preview unavailable").c_str());
+                }
+                if (using_layer && state.has_range_) {
+                    const auto layer = standalone ? area : overlay_area;
+                    const auto layer_box = screen_box(view, origin, layer);
+                    draw_cells(draw, layer_box, frame.bounds, grid, [&](std::size_t x, std::size_t y) {
+                        return map_colour(input.layer.map->values[y * grid.width + x], state.range_,
+                                          input.layer.categorical, overlay, opacity);
+                    }, 3500, view.zoom * tile_side);
+                }
+
+                if (!standalone && !showing_reference && state.annotations_visible) {
+                    draw_findings(draw, view, origin, original, input.findings, input.finding);
+                    const auto* vision = input.vision;
+                    if (vision && vision->width == original.width && vision->height == original.height &&
+                        (!input.image.pixels || vision->frame == input.image.pixels->frame)) {
+                        const ImageMask* mask = nullptr;
+                        if (input.annotation < vision->annotations.size()) {
+                            const auto& selected_annotation = vision->annotations[input.annotation];
+                            if (selected_annotation.mask && selected_annotation.mask->width == original.width &&
+                                selected_annotation.mask->height == original.height) mask = &*selected_annotation.mask;
+                        }
+                        if (state.mask_ != mask || state.mask_revision_ != input.vision_revision) {
+                            state.mask_ = mask;
+                            state.mask_revision_ = input.vision_revision;
+                            state.mask_width_ = std::min<std::size_t>(96, original.width);
+                            state.mask_height_ = std::min<std::size_t>(96, original.height);
+                            state.mask_preview_ = mask ? mask_preview(*mask, {state.mask_width_, state.mask_height_}) :
+                                                         std::vector<std::uint8_t>{};
+                        }
+                        if (!state.mask_preview_.empty()) {
+                            draw_cells(draw, box, frame.bounds, {state.mask_width_, state.mask_height_},
+                                [&](std::size_t x, std::size_t y) {
+                                    return state.mask_preview_[y * state.mask_width_ + x] ?
+                                        cyui::alpha(cyui::palette().info, 0.32f) : 0;
+                                }, 1800);
+                        }
+                        draw_annotations(draw, view, origin, original, *vision, input.annotation);
                     }
-                    if (!state.mask_preview_.empty()) {
-                        draw_cells(draw, box, frame.bounds, {state.mask_width_, state.mask_height_},
-                            [&](std::size_t x, std::size_t y) {
-                                return state.mask_preview_[y * state.mask_width_ + x] ?
-                                    cyui::alpha(cyui::palette().info, 0.32f) : 0;
-                            }, 1800);
-                    }
-                    draw_annotations(draw, view, origin, original, *vision, input.annotation);
                 }
             }
 
             if (frame.hovered) {
-                const auto position = view.world(ImGui::GetIO().MousePos, origin);
+                const auto position = view.world(ImGui::GetIO().MousePos, hover_origin);
                 if (!standalone && contains(area, position)) {
                     hit.image_pixel = ImagePoint{std::floor(position.x), std::floor(position.y)};
                     if (ImGui::GetIO().KeyAlt) pixel_tooltip(image.pixels, *hit.image_pixel);
@@ -505,7 +699,11 @@ ViewerHit draw_viewer(const char* id, ViewerState& state, const ViewerInput& inp
             cyui::textMono("%.0f, %.0f%s%s", hit.image_pixel->x, hit.image_pixel->y, values.empty() ? "" : "   ",
                            values.c_str());
         } else if (showing_reference && !image.name.empty()) {
-            cyui::textDim("%s  %s", text("Reference").c_str(), std::string(image.name).c_str());
+            cyui::textDim("%s  %s", reference_name.c_str(), std::string(image.name).c_str());
+        } else if (comparing && state.compare_style == CompareStyle::curtain) {
+            cyui::textFaint("%s", text("Drag across the image to move the curtain.").c_str());
+        } else if (comparing && state.compare_style == CompareStyle::blink && state.blink_paused) {
+            cyui::textFaint("%s", text("Click the image to switch between A and B.").c_str());
         } else {
             cyui::textFaint("%s", text("Wheel: zoom   Middle drag: pan   Double click: fit").c_str());
         }

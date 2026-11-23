@@ -4,8 +4,9 @@
 
 namespace cyimagelab::app {
 
+// filters and shader open the processing lab; run_tool does not run them.
 enum class Tool { ela, noise, difference, bit_plane, extract_bits, spectrum, repeated_blocks, jpeg_sweep,
-                  gpu_tiles, installed };
+                  gpu_tiles, installed, filters, shader };
 
 struct ToolRequest {
     Tool tool = Tool::ela;

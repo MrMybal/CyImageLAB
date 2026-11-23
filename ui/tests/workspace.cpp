@@ -174,6 +174,35 @@ void test_widgets() {
     fresh.report = selection;
     frame({1280, 720}, [&] { (void)draw_workspace("##external", fresh, input); });
     require(fresh.report.finding == 0 && !fresh.report.focus_findings, "The workspace keeps an external selection.");
+
+    // Comparison modes and paired findings.
+    ViewerState compare;
+    ViewerInput pair = input.viewer;
+    pair.layer = map_view(&residual, 4, 3);
+    const std::array blocks{Finding{"block.1.a", "Repeated block 1 (A)", Region{0, 0, 1, 1}, {}, {}},
+                            Finding{"block.1.b", "Repeated block 1 (B)", Region{2, 1, 1, 1}, {}, {}}};
+    pair.findings = blocks;
+    pair.finding = &blocks[0];
+    compare.mode = ViewMode::compare;
+    for (const auto style : {CompareStyle::side_by_side, CompareStyle::curtain, CompareStyle::blink}) {
+        compare.compare_style = style;
+        for (const bool with_map : {false, true}) {
+            compare.compare_map = with_map;
+            frame({700, 420}, [&] {
+                const auto hit = draw_viewer("##compare", compare, pair);
+                require(hit.mode == ViewMode::compare, "Compare mode is available with a reference and a map.");
+            }, {200, 220});
+        }
+    }
+    compare.mode = ViewMode::original;
+    frame({700, 420}, [&] { (void)draw_viewer("##compare", compare, pair); });
+    auto alone = pair;
+    alone.reference = {};
+    alone.layer = {};
+    compare.mode = ViewMode::compare;
+    frame({700, 420}, [&] {
+        require(draw_viewer("##compare", compare, alone).mode == ViewMode::original, "Compare needs a second layer.");
+    });
 }
 } // namespace
 

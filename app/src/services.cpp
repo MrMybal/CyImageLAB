@@ -175,8 +175,14 @@ WorkspaceEngine::WorkspaceEngine(const AppConfig& config) {
         if (glslang.empty()) return;
         const auto language = config.data.value("shader_language", std::string("glsl"));
         if (language != "hlsl" && language != "glsl") throw std::runtime_error("Expected glsl or hlsl.");
-        gpu = std::make_shared<GpuForensics>(make_vulkan_gpu(), ShaderCompiler{glslang, runner},
-            language == "hlsl" ? ShaderLanguage::hlsl : ShaderLanguage::glsl);
+        // Room for a user shader on a 4096-pixel preview: RGBA floats in and out.
+        const auto device = make_vulkan_gpu({.max_dispatch_bytes = std::size_t{1} << 30});
+        const ShaderCompiler compiler{glslang, runner};
+        const auto chosen = language == "hlsl" ? ShaderLanguage::hlsl : ShaderLanguage::glsl;
+        gpu = std::make_shared<GpuForensics>(device, compiler, chosen);
+        gpu_device = device;
+        shader_compiler = compiler;
+        shader_language = chosen;
         engine.add_analyzer(make_gpu_forensic_analyzer(gpu));
     });
 

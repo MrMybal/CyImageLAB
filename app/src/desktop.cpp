@@ -1,7 +1,11 @@
 #include "desktop.hpp"
 
 #include "ai.hpp"
+#include "case_file.hpp"
+#include "html_report.hpp"
 #include "overview.hpp"
+#include "processing_lab.hpp"
+#include "setup_assistant.hpp"
 #include "settings.hpp"
 #include "structure_view.hpp"
 #include "toolbox.hpp"
@@ -17,6 +21,8 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cwctype>
+#include <fstream>
 #include <future>
 #include <utility>
 
@@ -29,6 +35,13 @@ constexpr std::size_t max_recent_files = 8;
 
 void register_translations() {
     cyui::registerTranslations("fr", {
+        {"app.Processed image exported", "Image traitée exportée"}, {"app.Export processed image", "Exporter l’image traitée"},
+        {"app.Open a shader", "Ouvrir un shader"}, {"app.Save the shader", "Enregistrer le shader"},
+        {"app.Shader files", "Fichiers shader"}, {"app.PNG image", "Image PNG"}, {"app.Shader saved", "Shader enregistré"},
+        {"app.The shader file is larger than 256 KB.", "Le fichier shader dépasse 256 Ko."},
+        {"app.Could not read the shader file.", "Impossible de lire le fichier shader."},
+        {"app.Could not write the shader file.", "Impossible d’écrire le fichier shader."},
+        {"app.Processed", "Traité"}, {"app.Original", "Original"},
         {"app.AI vision", "Vision IA"}, {"app.View", "Affichage"}, {"app.Language", "Langue"},
         {"app.Theme", "Thème"}, {"app.Settings", "Paramètres"}, {"app.Configuration", "Configuration"},
         {"app.Help", "Aide"}, {"app.User manual", "Manuel utilisateur"},
@@ -98,6 +111,32 @@ void register_translations() {
         {"app.Describe the image with a multimodal model. The answer and its boxes appear in Investigation.",
          "Décrit l’image avec un modèle multimodal. La réponse et ses cadres apparaissent dans Investigation."},
         {"app.Open an image first.", "Ouvrez d’abord une image."},
+        {"app.Investigation file", "Dossier d’enquête"}, {"app.New investigation", "Nouvelle enquête"},
+        {"app.Open investigation...", "Ouvrir une enquête…"}, {"app.Save investigation", "Enregistrer l’enquête"},
+        {"app.Save investigation as...", "Enregistrer l’enquête sous…"},
+        {"app.Export HTML report...", "Exporter le rapport HTML…"}, {"app.Export JSON data...", "Exporter les données JSON…"},
+        {"app.Open the HTML report after export", "Ouvrir le rapport HTML après l’export"},
+        {"app.Readable report with maps, findings, notes and journal. Print it or save it as PDF from the browser.",
+         "Rapport lisible avec cartes, constats, notes et journal. Imprimez-le ou enregistrez-le en PDF depuis le navigateur."},
+        {"app.Complete machine-readable results.", "Résultats complets lisibles par un programme."},
+        {"app.Export", "Exporter"}, {"app.Setup assistant...", "Assistant de configuration…"},
+        {"app.Evidence, notes and timestamped journal of the investigation", "Pièces, notes et journal horodaté de l’enquête"},
+        {"app.Discard the current investigation?", "Abandonner l’enquête en cours ?"},
+        {"app.The current investigation has not been saved. Its journal and notes will be lost.",
+         "L’enquête en cours n’a pas été enregistrée. Son journal et ses notes seront perdus."},
+        {"app.Discard", "Abandonner"}, {"app.Investigation saved", "Enquête enregistrée"},
+        {"app.Investigation opened", "Enquête ouverte"}, {"app.Reference added", "Référence ajoutée"},
+        {"app.Reference removed", "Référence retirée"}, {"app.Frame shown", "Frame affichée"},
+        {"app.Analysis run", "Analyse lancée"}, {"app.Tool run", "Outil exécuté"},
+        {"app.AI vision description", "Description par la vision IA"}, {"app.JSON report exported", "Rapport JSON exporté"},
+        {"app.HTML report exported", "Rapport HTML exporté"}, {"app.Bytes exported", "Octets exportés"},
+        {"app.Models downloaded", "Modèles téléchargés"},
+        {"app.The bytes of this file differ from the piece recorded in the investigation. The difference is in the journal.",
+         "Les octets de ce fichier diffèrent de la pièce enregistrée dans l’enquête. L’écart est consigné dans le journal."},
+        {"app.Investigation files", "Dossiers d’enquête"}, {"app.HTML report", "Rapport HTML"},
+        {"app.quality", "qualité"}, {"app.channel", "canal"}, {"app.bit", "bit"}, {"app.block", "bloc"},
+        {"app.matches", "correspondances"}, {"app.qualities", "qualités"}, {"app.tile", "tuile"},
+        {"app.start pixel", "pixel de départ"}, {"app.bytes", "octets"},
         {"app.Set the parameters on the left, then run the tool. Its map and findings appear here.",
          "Réglez les paramètres à gauche puis exécutez l’outil. Sa carte et ses constats s’affichent ici."}
     });
@@ -118,13 +157,16 @@ std::string json_string(const Json& object, const char* key, std::string fallbac
     return found != object.end() && found->is_string() ? found->get<std::string>() : fallback;
 }
 
-enum class FileDialog { open, json, binary };
+enum class FileDialog { open, json, binary, html, case_save, case_open, png, shader_open, shader_save };
 
-fs::path pick_file(HWND owner, const char* title, FileDialog purpose = FileDialog::open) {
+fs::path pick_file(HWND owner, const char* title, FileDialog purpose = FileDialog::open, std::wstring_view name = {}) {
     std::wstring path(32768, L'\0');
-    const bool save = purpose != FileDialog::open;
+    const bool save = purpose != FileDialog::open && purpose != FileDialog::case_open && purpose != FileDialog::shader_open;
+    if (!name.empty() && name.size() < 256) path.replace(0, name.size(), name);
     if (purpose == FileDialog::json) path.replace(0, 11, L"report.json");
     if (purpose == FileDialog::binary) path.replace(0, 9, L"block.bin");
+    if (purpose == FileDialog::html) path.replace(0, 11, L"report.html");
+    if (purpose == FileDialog::case_save) path.replace(0, 20, L"investigation.cycase");
     std::wstring filter;
     const auto append = [&](std::wstring_view name, std::wstring_view pattern) {
         filter += name;
@@ -134,6 +176,12 @@ fs::path pick_file(HWND owner, const char* title, FileDialog purpose = FileDialo
     };
     if (purpose == FileDialog::json) append(L"JSON (*.json)", L"*.json");
     else if (purpose == FileDialog::binary) append(L"BIN (*.bin)", L"*.bin");
+    else if (purpose == FileDialog::html) append(wide(tr("HTML report") + " (*.html)"), L"*.html");
+    else if (purpose == FileDialog::case_save || purpose == FileDialog::case_open)
+        append(wide(tr("Investigation files") + " (*.cycase)"), L"*.cycase");
+    else if (purpose == FileDialog::png) append(wide(tr("PNG image") + " (*.png)"), L"*.png");
+    else if (purpose == FileDialog::shader_open || purpose == FileDialog::shader_save)
+        append(wide(tr("Shader files") + " (*.glsl;*.hlsl;*.comp;*.txt)"), L"*.glsl;*.hlsl;*.comp;*.txt");
     else append(wide(tr("Image files")),
                 L"*.png;*.jpg;*.jpeg;*.jpe;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.avif;*.heic;*.heif;"
                 L"*.ico;*.tga;*.psd;*.hdr;*.exr;*.jp2;*.jxl;*.ppm;*.pgm;*.pnm;*.dds;*.svg;*.dng;"
@@ -149,7 +197,9 @@ fs::path pick_file(HWND owner, const char* title, FileDialog purpose = FileDialo
     dialog.lpstrTitle = caption.c_str();
     dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST |
                    (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    dialog.lpstrDefExt = purpose == FileDialog::json ? L"json" : save ? L"bin" : nullptr;
+    dialog.lpstrDefExt = purpose == FileDialog::json ? L"json" : purpose == FileDialog::html ? L"html" :
+                         purpose == FileDialog::case_save ? L"cycase" : purpose == FileDialog::png ? L"png" :
+                         purpose == FileDialog::shader_save ? L"glsl" : save ? L"bin" : nullptr;
     if ((save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog))) return fs::path(path.c_str());
     if (CommDlgExtendedError()) throw std::runtime_error("The file dialog could not be opened.");
     return {};
@@ -231,12 +281,12 @@ struct Document {
 
 struct Loaded { Decoded image; std::optional<Decoded> reference; std::size_t frame; fs::path path; };
 struct ReferenceLoaded { Decoded image; };
-struct Exported {};
+struct Exported { fs::path path; bool html = false; bool png = false; std::string detail; };
 struct Reconfigured { AppConfig config; WorkspaceEngine runtime; };
 struct ManualResult { Report report; Tool tool; };
 using Completion = std::variant<Loaded, ReferenceLoaded, Report, AnalysisResult, Exported, Reconfigured, ManualResult>;
 enum class Job { none, open, reference, analyze, vision, save, save_bytes, configure, manual };
-enum class Page { overview, investigation, structure, tool };
+enum class Page { overview, investigation, structure, tool, case_file };
 
 const char* caption(Job job) {
     switch (job) {
@@ -253,6 +303,36 @@ const char* caption(Job job) {
 }
 
 bool pressed(ImGuiKey key) { return ImGui::IsKeyPressed(key, false); }
+
+// A one-line summary of a manual tool run for the investigation journal.
+std::string describe_tool(const ToolRequest& request, const Image* reference) {
+    const auto tools = tool_entries();
+    const auto found = std::ranges::find(tools, request.tool, &ToolEntry::tool);
+    std::string text = found == tools.end() ? std::string("tool") : found->name;
+    const auto add = [&](const char* name, auto value) { text += " · " + tr(name) + " " + std::to_string(value); };
+    switch (request.tool) {
+    case Tool::ela: add("quality", request.quality); break;
+    case Tool::difference: if (reference) text += " · " + reference->name(); break;
+    case Tool::bit_plane: add("channel", request.channel); add("bit", request.bit); break;
+    case Tool::extract_bits: add("channel", request.channel); add("bit", request.bit); add("start pixel", request.offset);
+        add("bytes", request.byte_limit); break;
+    case Tool::spectrum: text += " · FFT " + std::to_string(request.fft_side); break;
+    case Tool::repeated_blocks: add("block", request.block_side); add("matches", request.match_limit); break;
+    case Tool::jpeg_sweep: {
+        std::string list;
+        for (const auto quality : request.qualities) list += (list.empty() ? "" : ", ") + std::to_string(quality);
+        text += " · " + tr("qualities") + " " + list;
+        break;
+    }
+    case Tool::gpu_tiles: add("tile", request.tile_side); break;
+    case Tool::installed: text += " · " + ui::analyzer_label(request.analyzer); break;
+    case Tool::noise:
+    case Tool::filters:
+    case Tool::shader: break;
+    }
+    if (request.use_gpu) text += " · GPU";
+    return text;
+}
 } // namespace
 
 struct Desktop::Impl {
@@ -265,6 +345,10 @@ struct Desktop::Impl {
     ui::WorkspaceState workspace;
     ui::WorkspaceState workbench;
     Toolbox toolbox;
+    ProcessingLab lab;
+    ComPtr<ID3D11ShaderResourceView> lab_texture;
+    std::uint64_t lab_texture_revision = 0;
+    ui::ViewerState lab_viewer;
     StructureView structures;
     Page page = Page::overview;
     Document source, reference;
@@ -286,7 +370,13 @@ struct Desktop::Impl {
     std::array<char, 2048> endpoint{};
     std::array<char, 4096> prompt{};
     bool show_ai = false, show_configuration = false, show_frame = false, remove_reference = false;
-    bool show_shortcuts = false, show_about = false;
+    bool show_shortcuts = false, show_about = false, show_setup = false, show_discard = false;
+    bool open_html_after = true;
+    CaseFile case_file;
+    CaseView case_view;
+    std::optional<SetupAssistant> setup;
+    std::string last_tasks, last_tool, last_vision;
+    enum class Discard { none, new_case, open_case } discard_next = Discard::none;
     bool export_map_samples = false;
     std::vector<std::string> recent;
     std::vector<ui::TaskAvailability> availability;
@@ -296,19 +386,32 @@ struct Desktop::Impl {
     // Requests collected during the frame and handled once it is drawn (file dialogs block).
     bool want_open = false, want_reference = false, want_analyze = false, want_export = false, want_tasks = false;
     std::optional<fs::path> want_path;
+    bool want_html = false, want_case_open = false, want_case_save = false, want_case_save_as = false, want_case_new = false;
+    bool want_png = false, want_shader_open = false, want_shader_save = false;
 
     Impl(HWND handle, ID3D11Device* renderer, const AppConfig& config)
         : window(handle), device(renderer), configuration(config), runtime(config) {
         register_translations();
         register_settings_translations();
         register_toolbox_translations();
+        register_processing_translations();
         register_structure_translations();
         register_overview_translations();
+        register_case_translations();
+        register_report_translations();
+        register_setup_translations();
         workspace.tasks = {true, true, true, false, true, false, true, true, true, true};
         if (const auto found = config.data.find("recent_files"); found != config.data.end() && found->is_array()) {
             for (const auto& item : *found) {
                 if (item.is_string() && recent.size() < max_recent_files) recent.push_back(item.get<std::string>());
             }
+        }
+        case_file.start();
+        if (const auto done = config.data.find("setup_done"); done == config.data.end() || !done->is_boolean() || !done->get<bool>()) {
+            try {
+                setup.emplace(config);
+                show_setup = true;
+            } catch (const std::exception&) {}
         }
         try { providers = vision_providers(); }
         catch (const std::exception& failure) { vision_error = failure.what(); }
@@ -345,6 +448,7 @@ struct Desktop::Impl {
         request.config.data["language"] = cyui::locale();
         request.config.data["theme"] = cyui::currentThemeKey();
         request.config.data["recent_files"] = recent;
+        if (configuration.data.contains("setup_done")) request.config.data["setup_done"] = configuration.data["setup_done"];
         settings_feedback = tr(request.download_profile.empty() ? "Configuring analysis" : "Downloading and verifying model files");
         start(Job::configure, [request = std::move(request)]() mutable {
             if (!request.download_profile.empty()) install_model(request.config, request.download_profile);
@@ -431,6 +535,8 @@ struct Desktop::Impl {
             cyui::notify(tr("Select at least one available analysis.").c_str(), cyui::Tone::warning);
             return;
         }
+        last_tasks.clear();
+        for (const auto task : tasks) last_tasks += (last_tasks.empty() ? "" : ", ") + ui::task_label(task);
         start(Job::analyze, [this, image = source.file, ref = reference.file, tasks = std::move(tasks), index = frame] {
             AnalysisOptions options;
             options.decode.frame = index;
@@ -446,8 +552,71 @@ struct Desktop::Impl {
         const auto path = pick_file(window, "Export report", FileDialog::json);
         if (!path.empty()) start(Job::save, [path, current = std::move(current), include_maps = export_map_samples] {
             save_report(path, *current, include_maps);
-            return Exported{};
+            return Exported{path, false};
         });
+    }
+
+    void export_html() {
+        if (!source.file || busy()) return;
+        HtmlReportSources sources;
+        sources.file = source.file;
+        sources.pixels = source.pixels;
+        sources.frame = frame;
+        sources.reference = reference.file.get();
+        sources.report = report;
+        sources.tool_report = shown_tool_report();
+        sources.case_file = &case_file;
+        if (const auto* shown = lab.preview(); shown && source.pixels) {
+            HtmlProcessing processing;
+            processing.description = lab.describe();
+            processing.width = shown->width;
+            processing.height = shown->height;
+            processing.rgba = shown->rgba;
+            processing.code = lab.shown_shader_code();
+            if (!processing.code.empty())
+                processing.language = lab.shown_shader_language() == ShaderLanguage::hlsl ? "HLSL" : "GLSL";
+            sources.processing = std::move(processing);
+        }
+        auto document = make_html_document(sources);
+        const auto path = pick_file(window, "Export HTML report...", FileDialog::html);
+        if (!path.empty()) start(Job::save, [path, document = std::move(document)] {
+            write_html_report(path, document);
+            return Exported{path, true};
+        });
+    }
+
+    // ---- Investigation file ------------------------------------------------------------------------
+
+    [[nodiscard]] bool case_at_risk() const { return case_file.file.empty() && (!case_file.items.empty() || !case_file.notes.empty()); }
+
+    void new_case() {
+        case_file = CaseFile{};
+        case_file.start();
+        if (source.file) case_file.add_item(*source.file, {}, nullptr);
+    }
+
+    void open_case_dialog() {
+        const auto path = pick_file(window, "Open investigation...", FileDialog::case_open);
+        if (path.empty()) return;
+        case_file = load_case(path);
+        case_file.log(tr("Investigation opened"), path_utf8(path));
+        page = Page::case_file;
+        cyui::notify(tr("Investigation opened").c_str(), cyui::Tone::success);
+    }
+
+    void save_case_as() {
+        const auto path = pick_file(window, "Save investigation as...", FileDialog::case_save);
+        if (path.empty()) return;
+        save_case(case_file, path);
+        cyui::notify(tr("Investigation saved").c_str(), cyui::Tone::success);
+    }
+
+    void save_current_case() {
+        if (case_file.file.empty()) save_case_as();
+        else {
+            save_case(case_file, case_file.file);
+            cyui::notify(tr("Investigation saved").c_str(), cyui::Tone::success);
+        }
     }
 
     [[nodiscard]] std::shared_ptr<const Report> shown_tool_report() const {
@@ -485,9 +654,21 @@ struct Desktop::Impl {
                 frame = loaded->frame;
                 reset_report();
                 remember(loaded->path);
+                if (!loaded->path.empty()) {
+                    bool mismatch = false;
+                    (void)case_file.add_item(*source.file, fs::absolute(loaded->path), &mismatch);
+                    if (mismatch) {
+                        cyui::notify(tr("The bytes of this file differ from the piece recorded in the investigation. The difference is in the journal.").c_str(),
+                                     cyui::Tone::error, 8.0f);
+                    }
+                } else {
+                    case_file.log(tr("Frame shown"), source.file->name() + " · " + tr("Frame") + " " + std::to_string(frame),
+                                  source.file->digest());
+                }
                 if (page == Page::structure && !source.inspection) page = Page::overview;
             } else if (auto* ref = std::get_if<ReferenceLoaded>(&completed)) {
                 reference = received(std::move(ref->image));
+                case_file.log(tr("Reference added"), reference.file->name(), reference.file->digest());
                 reset_report();
             } else if (auto* analysis = std::get_if<Report>(&completed)) {
                 auto previous = std::exchange(report, std::make_shared<Report>(std::move(*analysis)));
@@ -498,13 +679,17 @@ struct Desktop::Impl {
                     if (kept != previous->results.end()) set_vision(std::move(*kept));
                 }
                 const auto message = tr("Analysis finished") + " · " + std::to_string(report->results.size()) + " " + tr("results");
+                case_file.log(tr("Analysis run"), last_tasks + " · " + std::to_string(report->results.size()) + " " + tr("results"),
+                              report->sha256);
                 cyui::notify(message.c_str(), cyui::Tone::success);
             } else if (auto* vision = std::get_if<AnalysisResult>(&completed)) {
                 set_vision(std::move(*vision));
+                case_file.log(tr("AI vision description"), last_vision, source.file ? source.file->digest() : std::string{});
                 page = Page::investigation;
             } else if (auto* manual = std::get_if<ManualResult>(&completed)) {
                 tool_report = std::make_shared<Report>(std::move(manual->report));
                 report_tool = manual->tool;
+                case_file.log(tr("Tool run"), last_tool, tool_report->sha256);
                 ++tool_revision;
                 const auto& result = tool_report->results.front();
                 workbench.viewer.mode = ui::ViewMode::original;
@@ -524,7 +709,20 @@ struct Desktop::Impl {
                 settings_feedback = tr("Settings saved. Run a new analysis to use them.");
                 cyui::notify(settings_feedback.c_str(), cyui::Tone::success);
             } else {
-                cyui::notify(tr(finished == Job::save_bytes ? "Block exported" : "Report exported").c_str(), cyui::Tone::success);
+                const auto& exported = std::get<Exported>(completed);
+                const auto sha = source.file ? source.file->digest() : std::string{};
+                if (finished == Job::save_bytes) {
+                    cyui::notify(tr("Block exported").c_str(), cyui::Tone::success);
+                    case_file.log(tr("Bytes exported"), path_utf8(exported.path), sha);
+                } else if (exported.png) {
+                    cyui::notify(tr("Processed image exported").c_str(), cyui::Tone::success);
+                    case_file.log(tr("Processed image exported"), exported.detail + " · " + path_utf8(exported.path), sha);
+                } else {
+                    cyui::notify(tr("Report exported").c_str(), cyui::Tone::success);
+                    case_file.log(tr(exported.html ? "HTML report exported" : "JSON report exported"), path_utf8(exported.path), sha);
+                    if (exported.html && open_html_after)
+                        ShellExecuteW(window, L"open", exported.path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                }
             }
         } catch (const std::exception& failure) {
             if (finished == Job::configure) settings_feedback = failure.what();
@@ -539,6 +737,7 @@ struct Desktop::Impl {
     }
 
     void clear_reference() {
+        if (reference.file) case_file.log(tr("Reference removed"), reference.file->name(), reference.file->digest());
         reference = {};
         reset_report();
     }
@@ -567,6 +766,20 @@ struct Desktop::Impl {
         if (want_path && !busy()) open(*std::exchange(want_path, std::nullopt));
         if (std::exchange(want_analyze, false)) analyze();
         if (std::exchange(want_export, false)) export_result(exportable());
+        if (std::exchange(want_html, false)) export_html();
+        if (std::exchange(want_png, false)) export_processed();
+        if (std::exchange(want_shader_open, false)) open_shader();
+        if (std::exchange(want_shader_save, false)) save_shader();
+        if (std::exchange(want_case_save, false)) save_current_case();
+        if (std::exchange(want_case_save_as, false)) save_case_as();
+        if (std::exchange(want_case_new, false)) {
+            if (case_at_risk()) { discard_next = Discard::new_case; show_discard = true; }
+            else new_case();
+        }
+        if (std::exchange(want_case_open, false)) {
+            if (case_at_risk()) { discard_next = Discard::open_case; show_discard = true; }
+            else open_case_dialog();
+        }
         const auto choose_image = std::exchange(want_open, false);
         const auto choose_reference = std::exchange(want_reference, false);
         if (busy()) return;
@@ -585,13 +798,15 @@ struct Desktop::Impl {
         if (!io.KeyCtrl) return;
         if (pressed(ImGuiKey_O)) want_open = true;
         if (pressed(ImGuiKey_R)) want_reference = true;
-        if (pressed(ImGuiKey_E)) want_export = true;
+        if (pressed(ImGuiKey_E)) (io.KeyShift ? want_html : want_export) = true;
+        if (pressed(ImGuiKey_S)) (io.KeyShift ? want_case_save_as : want_case_save) = true;
         if (pressed(ImGuiKey_I) && can_describe()) show_ai = true;
         if (pressed(ImGuiKey_Comma)) open_settings();
         if (pressed(ImGuiKey_1) || pressed(ImGuiKey_Keypad1)) page = Page::overview;
         if (pressed(ImGuiKey_2) || pressed(ImGuiKey_Keypad2)) page = Page::investigation;
         if (pressed(ImGuiKey_3) || pressed(ImGuiKey_Keypad3)) page = Page::structure;
         if (pressed(ImGuiKey_4) || pressed(ImGuiKey_Keypad4)) page = Page::tool;
+        if (pressed(ImGuiKey_5) || pressed(ImGuiKey_Keypad5)) page = Page::case_file;
     }
 
     // ---- Shell -------------------------------------------------------------------------------------
@@ -625,7 +840,14 @@ struct Desktop::Impl {
                 show_frame = true;
             }
             ImGui::Separator();
-            if (ImGui::MenuItem(label("Export report...").c_str(), "Ctrl+E", false, exportable() && !busy())) want_export = true;
+            if (ImGui::MenuItem(label("New investigation").c_str(), nullptr, false, !busy())) want_case_new = true;
+            if (ImGui::MenuItem(label("Open investigation...").c_str(), nullptr, false, !busy())) want_case_open = true;
+            if (ImGui::MenuItem(label("Save investigation").c_str(), "Ctrl+S")) want_case_save = true;
+            if (ImGui::MenuItem(label("Save investigation as...").c_str(), "Ctrl+Shift+S")) want_case_save_as = true;
+            ImGui::Separator();
+            if (ImGui::MenuItem(label("Export HTML report...").c_str(), "Ctrl+Shift+E", false, source.file && !busy())) want_html = true;
+            if (ImGui::MenuItem(label("Export JSON data...").c_str(), "Ctrl+E", false, exportable() && !busy())) want_export = true;
+            ImGui::MenuItem(label("Open the HTML report after export").c_str(), nullptr, &open_html_after);
             ImGui::MenuItem(label("Include map values in exports").c_str(), nullptr, &export_map_samples);
             ImGui::Separator();
             if (ImGui::MenuItem(label("Quit").c_str(), "Alt+F4")) PostMessageW(window, WM_CLOSE, 0, 0);
@@ -670,6 +892,7 @@ struct Desktop::Impl {
             if (ImGui::MenuItem(label("Investigation").c_str(), "Ctrl+2", page == Page::investigation)) page = Page::investigation;
             if (ImGui::MenuItem(label("File structure").c_str(), "Ctrl+3", page == Page::structure)) page = Page::structure;
             if (ImGui::MenuItem(label("Manual tools").c_str(), "Ctrl+4", page == Page::tool)) page = Page::tool;
+            if (ImGui::MenuItem(label("Investigation file").c_str(), "Ctrl+5", page == Page::case_file)) page = Page::case_file;
             ImGui::Separator();
             if (ImGui::BeginMenu(label("Language").c_str())) {
                 if (ImGui::MenuItem("English", nullptr, cyui::locale() == "en")) (void)cyui::setLocale("en");
@@ -689,6 +912,14 @@ struct Desktop::Impl {
         if (ImGui::BeginMenu(label("Help").c_str())) {
             if (ImGui::MenuItem(label("User manual").c_str(), "F1")) open_manual();
             if (ImGui::MenuItem(label("Keyboard shortcuts").c_str())) show_shortcuts = true;
+            if (ImGui::MenuItem(label("Setup assistant...").c_str())) {
+                try {
+                    setup.emplace(configuration);
+                    show_setup = true;
+                } catch (const std::exception& failure) {
+                    error = failure.what();
+                }
+            }
             ImGui::Separator();
             if (ImGui::MenuItem(label("About CyImageLab").c_str())) show_about = true;
             ImGui::EndMenu();
@@ -774,8 +1005,16 @@ struct Desktop::Impl {
             }
             ImGui::SameLine();
             {
-                const cyui::ScopedDisabled disabled(!exportable() || busy());
-                if (cyui::iconButton(cyui::icon::exportFile, tr("Export the report as JSON (Ctrl+E)").c_str())) want_export = true;
+                const cyui::ScopedDisabled disabled(!source.file || busy());
+                if (cyui::iconButton(cyui::icon::exportFile, tr("Export").c_str())) ImGui::OpenPopup("##export-popup");
+            }
+            if (ImGui::BeginPopup("##export-popup")) {
+                if (ImGui::MenuItem(label("Export HTML report...").c_str(), "Ctrl+Shift+E")) want_html = true;
+                cyui::textFaint("%s", tr("Readable report with maps, findings, notes and journal. Print it or save it as PDF from the browser.").c_str());
+                ImGui::Separator();
+                if (ImGui::MenuItem(label("Export JSON data...").c_str(), "Ctrl+E", false, static_cast<bool>(exportable()))) want_export = true;
+                cyui::textFaint("%s", tr("Complete machine-readable results.").c_str());
+                ImGui::EndPopup();
             }
             if (ImGui::BeginPopup("##tasks-popup")) {
                 (void)ui::draw_task_selection(workspace.tasks, availability);
@@ -841,6 +1080,10 @@ struct Desktop::Impl {
             if (nav_item(cyui::icon::code, tr("File structure") + (compact ? " (Ctrl+3)" : ""), page == Page::structure, compact,
                          warnings.empty() ? nullptr : warnings.c_str()))
                 page = Page::structure;
+            const auto pieces = case_file.items.empty() ? std::string{} : std::to_string(case_file.items.size());
+            if (nav_item(cyui::icon::library, tr("Investigation file") + (compact ? " (Ctrl+5)" : ""), page == Page::case_file, compact,
+                         pieces.empty() ? nullptr : pieces.c_str()))
+                page = Page::case_file;
             if (toolbox.draw_navigation(page == Page::tool, compact)) page = Page::tool;
             if (compact) cyui::divider(4);
             else cyui::sidebarGroup(tr("ASSISTANCE").c_str());
@@ -957,11 +1200,111 @@ struct Desktop::Impl {
         const auto path = pick_file(window, "Export block", FileDialog::binary);
         if (!path.empty()) start(Job::save_bytes, [path, image = source.file, range = *selection] {
             save_byte_range(path, *image, range);
-            return Exported{};
+            return Exported{path, false};
         });
     }
 
+    void export_processed() {
+        if (!source.pixels || busy()) return;
+        auto render = lab.renderer();
+        if (!render) return;
+        const auto path = pick_file(window, "Export processed image", FileDialog::png, L"processed.png");
+        if (path.empty()) return;
+        start(Job::save, [path, render = std::move(render), pixels = source.pixels, detail = lab.describe()] {
+            const auto image = render(*pixels);
+            const auto bytes = to_rgba8(image);
+            save_png(path, image.width, image.height, bytes);
+            return Exported{path, false, true, detail};
+        });
+    }
+
+    void open_shader() {
+        const auto path = pick_file(window, "Open a shader", FileDialog::shader_open);
+        if (path.empty()) return;
+        std::error_code failure;
+        const auto size = fs::file_size(path, failure);
+        if (failure) throw std::runtime_error(tr("Could not read the shader file."));
+        if (size > max_shader_source) throw std::runtime_error(tr("The shader file is larger than 256 KB."));
+        std::ifstream stream(path, std::ios::binary);
+        std::string code((std::istreambuf_iterator<char>(stream)), {});
+        if (stream.bad()) throw std::runtime_error(tr("Could not read the shader file."));
+        if (code.starts_with("\xEF\xBB\xBF")) code.erase(0, 3);
+        auto extension = path.extension().wstring();
+        std::ranges::transform(extension, extension.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+        const auto language = extension == L".hlsl" || extension == L".fx" ? ShaderLanguage::hlsl :
+                              extension == L".glsl" || extension == L".comp" ? ShaderLanguage::glsl : lab.shader_language();
+        lab.set_shader(std::move(code), language);
+    }
+
+    void save_shader() {
+        const auto hlsl = lab.shader_language() == ShaderLanguage::hlsl;
+        const auto path = pick_file(window, "Save the shader", FileDialog::shader_save, hlsl ? L"shader.hlsl" : L"shader.glsl");
+        if (path.empty()) return;
+        auto temporary = path;
+        temporary += L".tmp";
+        {
+            std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
+            stream.write(lab.shader_code().data(), static_cast<std::streamsize>(lab.shader_code().size()));
+            if (!stream) throw std::runtime_error(tr("Could not write the shader file."));
+        }
+        std::error_code failure;
+        fs::rename(temporary, path, failure);
+        if (failure) {
+            fs::remove(temporary, failure);
+            throw std::runtime_error(tr("Could not write the shader file."));
+        }
+        cyui::notify(tr("Shader saved").c_str(), cyui::Tone::success);
+    }
+
+    void draw_processing_page(LabMode mode) {
+        const auto room = ImGui::GetContentRegionAvail();
+        const auto column = mode == LabMode::shader ? std::clamp(room.x * 0.4f, cyui::dp(340), cyui::dp(640))
+                                                    : std::clamp(room.x * 0.28f, cyui::dp(280), cyui::dp(380));
+        LabActions actions;
+        if (ImGui::BeginChild("##lab-panel", {column, 0}, ImGuiChildFlags_Borders)) {
+            actions = lab.draw_panel(runtime, source.pixels, source.revision, mode, busy());
+        }
+        ImGui::EndChild();
+        want_png |= actions.export_png;
+        want_shader_open |= actions.open_shader;
+        want_shader_save |= actions.save_shader;
+        if (actions.open_settings) open_settings();
+        ImGui::SameLine();
+        if (lab_texture_revision != lab.preview_revision()) {
+            lab_texture_revision = lab.preview_revision();
+            lab_texture.Reset();
+            if (const auto* shown = lab.preview()) lab_texture = upload(device, *shown);
+        }
+        if (ImGui::BeginChild("##lab-result", {0, 0})) {
+            if (!source.file) {
+                cyui::emptyState(tr("No image").c_str(), tr("Open an image first.").c_str(), cyui::icon::photo);
+            } else {
+                ui::ViewerInput input;
+                input.image = source.view();
+                const auto processed = tr("Processed"), original = tr("Original");
+                if (lab_texture && source.pixels) {
+                    input.reference = source.view();
+                    input.image.texture = {static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(lab_texture.Get())),
+                                           static_cast<int>(source.pixels->width), static_cast<int>(source.pixels->height)};
+                    input.image.pixels = lab.result_pixels();
+                    input.image.revision = source.revision;
+                    input.image_label = processed;
+                    input.reference_label = original;
+                }
+                const auto histogram = cyui::dp(96);
+                const auto height = std::max(cyui::dp(160), ImGui::GetContentRegionAvail().y - histogram - cyui::dp(8));
+                (void)ui::draw_viewer("##lab-viewer", lab_viewer, input, {0, height});
+                lab.draw_histogram(histogram);
+            }
+        }
+        ImGui::EndChild();
+    }
+
     void draw_tool_page() {
+        if (toolbox.selected() == Tool::filters || toolbox.selected() == Tool::shader) {
+            draw_processing_page(toolbox.selected() == Tool::shader ? LabMode::shader : LabMode::filters);
+            return;
+        }
         const auto shown = shown_tool_report();
         const auto room = ImGui::GetContentRegionAvail();
         const auto column = std::clamp(room.x * 0.27f, cyui::dp(270), cyui::dp(360));
@@ -973,6 +1316,7 @@ struct Desktop::Impl {
         ImGui::EndChild();
         ImGui::SameLine();
         if (commands.run && source.file) {
+            last_tool = describe_tool(*commands.run, reference.file.get());
             start(Job::manual, [this, request = *commands.run, image = source.file, pixels = source.pixels,
                                ref = reference.file, ref_pixels = reference.pixels] {
                 return ManualResult{run_tool(runtime, request, *image, pixels.get(), ref.get(), ref_pixels.get()), request.tool};
@@ -995,6 +1339,45 @@ struct Desktop::Impl {
             }
         }
         ImGui::EndChild();
+    }
+
+    void draw_case_page() {
+        page_header("Investigation file", tr("Evidence, notes and timestamped journal of the investigation"));
+        const auto actions = case_view.draw(case_file, source.file ? std::string_view(source.file->digest()) : std::string_view{}, busy());
+        want_case_new |= actions.new_case;
+        want_case_open |= actions.open_case;
+        want_case_save |= actions.save;
+        want_case_save_as |= actions.save_as;
+        if (actions.open_item && !busy()) want_path = utf8_path(*actions.open_item);
+    }
+
+    void finish_setup() {
+        configuration.data["setup_done"] = true;
+        try { save_config(configuration); }
+        catch (const std::exception&) {}
+    }
+
+    void download_models(std::vector<std::string> profiles) {
+        auto config = configuration;
+        auto enabled = config.data.contains("model_profiles") && config.data["model_profiles"].is_array()
+            ? config.data["model_profiles"] : Json::array();
+        for (const auto& id : profiles) {
+            if (std::ranges::find(enabled, Json(id)) == enabled.end()) enabled.push_back(id);
+        }
+        config.data["model_profiles"] = enabled;
+        config.data["recent_files"] = recent;
+        settings_feedback = tr("Downloading and verifying model files");
+        start(Job::configure, [config = std::move(config), profiles = std::move(profiles)]() mutable {
+            for (const auto& id : profiles) install_model(config, id);
+            WorkspaceEngine updated(config);
+            save_config(config);
+            return Reconfigured{std::move(config), std::move(updated)};
+        });
+        case_file.log(tr("Models downloaded"), [&] {
+            std::string list;
+            for (const auto& id : profiles) list += (list.empty() ? "" : ", ") + id;
+            return list;
+        }());
     }
 
     // ---- Dialogs -----------------------------------------------------------------------------------
@@ -1046,6 +1429,7 @@ struct Desktop::Impl {
                     const VisionSettings vision_settings{providers[provider], model.data(), endpoint.data(), prompt.data(),
                                                  credential_override.data(), cyui::locale() == "fr"};
                     cancellation = {};
+                    last_vision = providers[provider].label + " · " + std::string(model.data());
                     start(Job::vision, [config = configuration, pixels = source.pixels,
                                         vision_settings, cancel = cancellation] {
                         return describe_image(config, *pixels, vision_settings, cancel);
@@ -1099,7 +1483,8 @@ struct Desktop::Impl {
                 cyui::space(4);
             };
             group("Global", {{"Ctrl+O", "Open an image"}, {"Ctrl+R", "Add a reference"}, {"F5", "Run the selected analyses"},
-                             {"Ctrl+E", "Export the report"}, {"Ctrl+1 - 4", "Switch page"}, {"Ctrl+I", "AI vision dialog"},
+                             {"Ctrl+E", "Export JSON data..."}, {"Ctrl+Shift+E", "Export HTML report..."}, {"Ctrl+S", "Save investigation"},
+                             {"Ctrl+1 - 5", "Switch page"}, {"Ctrl+I", "AI vision dialog"},
                              {"Ctrl+,", "Settings dialog"}, {"F1", "User manual"}});
             group("Viewer (pointer over the image)", {{"F", "Fit the image"}, {"1", "Actual pixels"}, {"+  -", "Zoom in or out"},
                              {"Wheel", "Zoom in or out"}, {"Middle drag or Space + drag", "Pan"}, {"Alt", "Pixel values tooltip"}});
@@ -1124,6 +1509,27 @@ struct Desktop::Impl {
             cyui::space(6);
             if (cyui::linkText(tr("User manual").c_str())) open_manual();
             if (cyui::modalButtons(tr("Close").c_str(), nullptr) != 0) show_about = false;
+            cyui::endModal();
+        }
+        if (show_setup && setup) {
+            if (auto request = setup->draw(&show_setup, runtime, availability, busy(),
+                                           job == Job::configure ? settings_feedback : std::string_view{})) {
+                if (!request->download_profiles.empty()) download_models(std::move(request->download_profiles));
+                if (request->finished) finish_setup();
+                if (request->open_settings) open_settings();
+            }
+            if (!show_setup) setup.reset();
+        }
+        if (show_discard && cyui::beginModal(label("Discard the current investigation?").c_str(), &show_discard, 440)) {
+            ImGui::TextWrapped("%s", tr("The current investigation has not been saved. Its journal and notes will be lost.").c_str());
+            if (cyui::modalButtons(tr("Discard").c_str(), tr("Cancel").c_str(), true) == 1) {
+                const auto next = std::exchange(discard_next, Discard::none);
+                case_file.file.clear();
+                case_file.items.clear();
+                case_file.notes.clear();
+                if (next == Discard::new_case) new_case();
+                else if (next == Discard::open_case) want_case_open = true;
+            }
             cyui::endModal();
         }
         if (show_configuration && settings) {
@@ -1162,6 +1568,7 @@ struct Desktop::Impl {
                 case Page::investigation: draw_investigation_page(); break;
                 case Page::structure: draw_structure_page(); break;
                 case Page::tool: draw_tool_page(); break;
+                case Page::case_file: draw_case_page(); break;
                 }
             } catch (const std::exception& failure) {
                 error = failure.what();

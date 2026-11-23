@@ -13,7 +13,7 @@ namespace {
 std::string tr(const char* value) { return cyui::tr((std::string("tool.") + value).c_str(), value); }
 std::string label(const char* value) { return cyui::trLabel((std::string("tool.") + value).c_str(), value); }
 
-enum class Family { manipulation, data, modules };
+enum class Family { manipulation, data, processing, modules };
 struct Entry { Tool tool; Family family; const char* icon; const char* name; const char* help; const char* read; };
 constexpr std::array entries{
     Entry{Tool::ela, Family::manipulation, cyui::icon::brightness, "JPEG error levels (ELA)", "Compare the image to a JPEG recompression at the chosen quality.",
@@ -32,6 +32,10 @@ constexpr std::array entries{
           "Each pixel is either 0 or 1. Smooth patterns or noise may occur naturally in the chosen channel."},
     Entry{Tool::extract_bits, Family::data, cyui::icon::code, "Extract bits", "Read a pixel bitstream as hexadecimal and printable text in the Fields tab.",
           "Look for a repeatable header or readable sequence. Isolated printable characters can occur by chance."},
+    Entry{Tool::filters, Family::processing, cyui::icon::brightness, "Examination filters", "Chain adjustable filters: levels, channels, edges, noise, false color.",
+          "Compare the processed image with the original."},
+    Entry{Tool::shader, Family::processing, cyui::icon::code, "Custom shader", "Write a GPU compute shader in GLSL or HLSL, with its own sliders.",
+          "Compare the processed image with the original."},
     Entry{Tool::gpu_tiles, Family::modules, cyui::icon::tiles, "GPU tile statistics", "Measure the mean, variance, minimum and maximum for each tile.",
           "Compare tiles of similar content. A tile’s variance is affected by contrast, texture and noise."},
     Entry{Tool::installed, Family::modules, cyui::icon::library, "Installed analyzer", "Run one local analyzer or plugin with its configured parameters.",
@@ -103,7 +107,12 @@ void register_toolbox_translations() {
         {"tool.Compare tiles of similar content. A tile’s variance is affected by contrast, texture and noise.", "Compare des tuiles de contenu similaire. Le contraste, la texture et le bruit influencent la variance."},
         {"tool.Use the selected analyzer’s interpretation in the result panel.", "Le panneau de résultat explique la portée de l’analyseur choisi."},
         {"tool.EDITING CLUES", "INDICES DE RETOUCHE"}, {"tool.HIDDEN DATA", "DONNÉES CACHÉES"},
-        {"tool.LOCAL ANALYZERS", "ANALYSEURS LOCAUX"}, {"tool.Parameters", "Paramètres"},
+        {"tool.LOCAL ANALYZERS", "ANALYSEURS LOCAUX"}, {"tool.IMAGE PROCESSING", "TRAITEMENT D’IMAGE"},
+        {"tool.Image processing", "Traitement d’image"}, {"tool.Examination filters", "Filtres d’examen"},
+        {"tool.Custom shader", "Shader personnalisé"},
+        {"tool.Chain adjustable filters: levels, channels, edges, noise, false color.", "Enchaîne des filtres réglables : niveaux, canaux, contours, bruit, fausses couleurs."},
+        {"tool.Write a GPU compute shader in GLSL or HLSL, with its own sliders.", "Écrivez un shader de calcul GPU en GLSL ou HLSL, avec ses propres curseurs."},
+        {"tool.Compare the processed image with the original.", "Compare l’image traitée avec l’original."}, {"tool.Parameters", "Paramètres"},
         {"tool.This tool has no parameters.", "Cet outil n’a pas de paramètre."},
         {"tool.JPEG quality used for the recompression.", "Qualité JPEG utilisée pour la recompression."},
         {"tool.0 is the least significant bit.", "0 correspond au bit de poids faible."}
@@ -111,8 +120,8 @@ void register_toolbox_translations() {
 }
 
 namespace {
-constexpr std::array family_titles{"Editing clues", "Hidden data", "Local analyzers"};
-constexpr std::array family_overlines{"EDITING CLUES", "HIDDEN DATA", "LOCAL ANALYZERS"};
+constexpr std::array family_titles{"Editing clues", "Hidden data", "Image processing", "Local analyzers"};
+constexpr std::array family_overlines{"EDITING CLUES", "HIDDEN DATA", "IMAGE PROCESSING", "LOCAL ANALYZERS"};
 } // namespace
 
 std::vector<ToolEntry> tool_entries() {

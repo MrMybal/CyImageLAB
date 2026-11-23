@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <limits>
 
 namespace cyimagelab::app {
 namespace {
@@ -241,19 +242,34 @@ void analysis_card(const OverviewInput& input, OverviewActions& actions) {
             pill(unavailable, Status::unavailable);
             ImGui::NewLine();
 
-            struct Item { std::size_t result, finding; double score; };
+            // One entry per analyzer: scores from different analyzers use different scales and are never
+            // ranked against each other. Within an analyzer, its strongest finding stands for the group.
+            struct Item { std::size_t result, finding, count, located; int rank; };
             std::vector<Item> attention;
             for (std::size_t i = 0; i < results.size(); ++i) {
-                if (results[i].status == Status::failed || results[i].status == Status::inconclusive)
-                    attention.push_back({i, ui::no_selection, 2.0});
-                for (std::size_t j = 0; j < results[i].findings.size(); ++j) {
-                    const auto& finding = results[i].findings[j];
-                    const auto score = finding.score && std::isfinite(*finding.score) ? *finding.score : 0.0;
-                    if (finding.region || finding.bytes || score > 0) attention.push_back({i, j, score});
+                const auto& result = results[i];
+                if (result.status == Status::failed || result.status == Status::inconclusive)
+                    attention.push_back({i, ui::no_selection, 0, 0, 0});
+                if (result.findings.empty()) continue;
+                std::size_t best = 0, located = 0;
+                double best_score = -std::numeric_limits<double>::infinity();
+                bool scored = false;
+                for (std::size_t j = 0; j < result.findings.size(); ++j) {
+                    const auto& finding = result.findings[j];
+                    located += finding.region || finding.bytes;
+                    if (finding.score && std::isfinite(*finding.score) && *finding.score > best_score) {
+                        best_score = *finding.score;
+                        best = j;
+                        scored = true;
+                    } else if (!scored && finding.region && !result.findings[best].region) {
+                        best = j;
+                    }
                 }
+                attention.push_back({i, best, result.findings.size(), located, located ? 1 : 2});
             }
-            std::ranges::stable_sort(attention, std::greater{}, &Item::score);
+            std::ranges::stable_sort(attention, std::less{}, &Item::rank);
             cyui::sectionTitle(tr("Points of attention").c_str());
+            if (ImGui::IsItemHovered()) cyui::tooltip(tr("Scores are compared only within the same analyzer.").c_str());
             if (attention.empty()) cyui::textDim("%s", tr("No finding stands out. Inspect the maps to confirm.").c_str());
             const auto shown = std::min<std::size_t>(attention.size(), 8);
             for (std::size_t k = 0; k < shown; ++k) {
@@ -265,13 +281,15 @@ void analysis_card(const OverviewInput& input, OverviewActions& actions) {
                 ImU32 colour = cyui::toneColour(ui::status_tone(result.status));
                 if (item.finding != ui::no_selection) {
                     const auto& finding = result.findings[item.finding];
+                    title += "  ·  " + std::to_string(item.count) + " " + tr("findings");
+                    if (item.located) title += " (" + std::to_string(item.located) + " " + tr("located") + ")";
                     detail = finding.description.empty() ? finding.id : finding.description;
-                    colour = finding.region ? cyui::palette().warning : cyui::palette().info;
                     if (finding.score && std::isfinite(*finding.score)) {
-                        char score[32]{};
-                        std::snprintf(score, sizeof score, "  ·  %.3g", *finding.score);
-                        title += score;
+                        char score[48]{};
+                        std::snprintf(score, sizeof score, "%s %.3g  ·  ", tr("Strongest").c_str(), *finding.score);
+                        detail = score + detail;
                     }
+                    colour = item.located ? cyui::palette().warning : cyui::palette().info;
                 } else {
                     detail = result.diagnostic.empty() ? ui::status_label(result.status) : result.diagnostic;
                 }
@@ -378,6 +396,8 @@ void register_overview_translations() {
         {"overview.No analysis has run on this image yet.", "Aucune analyse n’a encore été lancée sur cette image."},
         {"overview.Selected analyses", "Analyses sélectionnées"}, {"overview.Change", "Modifier"},
         {"overview.Analyze (F5)", "Analyser (F5)"}, {"overview.Points of attention", "Points d’attention"},
+        {"overview.findings", "constats"}, {"overview.located", "localisés"}, {"overview.Strongest", "Plus fort"},
+        {"overview.Scores are compared only within the same analyzer.", "Les scores ne sont comparés qu’au sein d’un même analyseur."},
         {"overview.No finding stands out. Inspect the maps to confirm.",
          "Aucun constat ne ressort. Examinez les cartes pour le confirmer."},
         {"overview.Click to inspect it over the image.", "Cliquez pour l’examiner sur l’image."},

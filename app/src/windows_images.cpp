@@ -77,17 +77,13 @@ std::shared_ptr<const Decoder> make_wic_decoder() {
     return std::make_shared<WicDecoder>();
 }
 
-std::string encode_png_base64(std::size_t width, std::size_t height, std::span<const std::uint8_t> rgba) {
-    if (width == 0 || height == 0 || width > MAXUINT / height / 4 || rgba.size() != width * height * 4) {
-        throw Error(ErrorCode::invalid_argument, "Invalid image preview for AI vision.");
-    }
-    ComApartment com;
-    const auto imaging = factory();
-    ComPtr<IStream> stream;
-    check(CreateStreamOnHGlobal(nullptr, TRUE, &stream), "Could not allocate an image attachment.");
+namespace {
+
+void write_png(IWICImagingFactory& imaging, IStream* stream, std::size_t width, std::size_t height,
+               std::span<const std::uint8_t> rgba) {
     ComPtr<IWICBitmapEncoder> encoder;
-    check(imaging->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder), "Could not create a PNG encoder.");
-    check(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache), "Could not initialize the PNG encoder.");
+    check(imaging.CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder), "Could not create a PNG encoder.");
+    check(encoder->Initialize(stream, WICBitmapEncoderNoCache), "Could not initialize the PNG encoder.");
     ComPtr<IWICBitmapFrameEncode> frame;
     check(encoder->CreateNewFrame(&frame, nullptr), "Could not create a PNG frame.");
     check(frame->Initialize(nullptr), "Could not initialize the PNG frame.");
@@ -100,7 +96,44 @@ std::string encode_png_base64(std::size_t width, std::size_t height, std::span<c
     check(frame->WritePixels(static_cast<UINT>(height), static_cast<UINT>(width * 4),
           static_cast<UINT>(bgra.size()), bgra.data()), "Could not write the PNG pixels.");
     check(frame->Commit(), "Could not finish the PNG frame.");
-    check(encoder->Commit(), "Could not finish the PNG attachment.");
+    check(encoder->Commit(), "Could not finish the PNG file.");
+}
+
+void validate_png(std::size_t width, std::size_t height, std::span<const std::uint8_t> rgba) {
+    if (width == 0 || height == 0 || width > MAXUINT / height / 4 || rgba.size() != width * height * 4) {
+        throw Error(ErrorCode::invalid_argument, "Invalid RGBA image for PNG encoding.");
+    }
+}
+
+} // namespace
+
+void save_png(const std::filesystem::path& path, std::size_t width, std::size_t height, std::span<const std::uint8_t> rgba) {
+    validate_png(width, height, rgba);
+    ComApartment com;
+    const auto imaging = factory();
+    auto temporary = path;
+    temporary += L".tmp";
+    {
+        ComPtr<IWICStream> stream;
+        check(imaging->CreateStream(&stream), "Could not create the PNG file stream.");
+        check(stream->InitializeFromFilename(temporary.c_str(), GENERIC_WRITE), "Could not create the PNG file.");
+        write_png(*imaging.Get(), stream.Get(), width, height, rgba);
+    }
+    std::error_code error;
+    std::filesystem::rename(temporary, path, error);
+    if (error) {
+        std::filesystem::remove(temporary, error);
+        throw Error(ErrorCode::io, "Could not replace the PNG file.");
+    }
+}
+
+std::string encode_png_base64(std::size_t width, std::size_t height, std::span<const std::uint8_t> rgba) {
+    validate_png(width, height, rgba);
+    ComApartment com;
+    const auto imaging = factory();
+    ComPtr<IStream> stream;
+    check(CreateStreamOnHGlobal(nullptr, TRUE, &stream), "Could not allocate an image attachment.");
+    write_png(*imaging.Get(), stream.Get(), width, height, rgba);
     STATSTG stat{};
     check(stream->Stat(&stat, STATFLAG_NONAME), "Could not read the PNG size.");
     if (stat.cbSize.QuadPart == 0 || stat.cbSize.QuadPart > 16 * 1024 * 1024) {

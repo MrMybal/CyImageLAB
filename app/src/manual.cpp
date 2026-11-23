@@ -19,6 +19,8 @@ const char* tool_name(Tool tool) {
     case Tool::jpeg_sweep: return "manual-jpeg-sweep";
     case Tool::gpu_tiles: return "manual-tiles";
     case Tool::installed: return "manual-analyzer";
+    case Tool::filters: return "manual-filters";
+    case Tool::shader: return "manual-shader";
     }
     return "manual-tool";
 }
@@ -39,6 +41,8 @@ std::string hex_preview(std::span<const std::uint8_t> bytes) {
 
 Report run_tool(const WorkspaceEngine& runtime, const ToolRequest& request, const Image& image, const Pixels* pixels,
                 const Image* reference, const Pixels* reference_pixels) {
+    if (request.tool == Tool::filters || request.tool == Tool::shader)
+        throw Error(ErrorCode::invalid_argument, "Image processing runs in the processing lab.");
     if (request.tool == Tool::installed) {
         if (request.analyzer.empty()) throw Error(ErrorCode::invalid_argument, "Select an installed analyzer.");
         AnalysisOptions options;
@@ -139,7 +143,9 @@ Report run_tool(const WorkspaceEngine& runtime, const ToolRequest& request, cons
         result.maps.push_back(std::move(tiles.maximum));
         break;
     }
-    case Tool::installed: break;
+    case Tool::installed:
+    case Tool::filters:
+    case Tool::shader: break;
     }
     if (gpu || request.tool == Tool::gpu_tiles)
         result.fields.push_back({"gpu.device", std::string(runtime.gpu->device_name()), {}});

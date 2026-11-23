@@ -30,7 +30,7 @@ target_link_libraries(cyimagelab_app_services PUBLIC CyImageLab::CyImageLab
 add_library(cyimagelab_app_vision STATIC src/vision_bridge.cpp)
 target_link_libraries(cyimagelab_app_vision PUBLIC cyimagelab_app_services PRIVATE CyImageLab::UI)
 
-add_executable(cyimagelab_app WIN32 src/main.cpp src/desktop.cpp src/overview.cpp src/settings.cpp src/toolbox.cpp src/structure_view.cpp
+add_executable(cyimagelab_app WIN32 src/main.cpp src/desktop.cpp src/case_file.cpp src/html_report.cpp src/setup_assistant.cpp src/overview.cpp src/filters.cpp src/shader_lab.cpp src/processing_lab.cpp src/settings.cpp src/toolbox.cpp src/structure_view.cpp
     "${CYIMAGELAB_APP_IMGUI_DIR}/backends/imgui_impl_win32.cpp"
     "${CYIMAGELAB_APP_IMGUI_DIR}/backends/imgui_impl_dx11.cpp")
 set_target_properties(cyimagelab_app PROPERTIES OUTPUT_NAME CyImageLab)
@@ -59,14 +59,18 @@ if(MINGW)
 endif()
 
 if(CYIMAGELAB_BUILD_TESTS)
-    add_executable(cyimagelab_app_tests tests/integration.cpp)
-    target_link_libraries(cyimagelab_app_tests PRIVATE cyimagelab_app_vision crypt32)
+    add_executable(cyimagelab_app_tests tests/integration.cpp src/case_file.cpp src/html_report.cpp src/filters.cpp src/shader_lab.cpp src/processing_lab.cpp)
+    target_link_libraries(cyimagelab_app_tests PRIVATE cyimagelab_app_vision CyImageLab::UI crypt32)
     target_compile_definitions(cyimagelab_app_tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     if(MINGW)
         target_link_options(cyimagelab_app_tests PRIVATE -municode)
     endif()
     add_test(NAME cyimagelab.app COMMAND cyimagelab_app_tests "$<TARGET_FILE:cyimagelab_app>")
     set_tests_properties(cyimagelab.app PROPERTIES TIMEOUT 30)
+    if(CYIMAGELAB_TEST_GLSLANG)
+        add_test(NAME cyimagelab.app.shader COMMAND cyimagelab_app_tests --shader "${CYIMAGELAB_TEST_GLSLANG}")
+        set_tests_properties(cyimagelab.app.shader PROPERTIES TIMEOUT 120)
+    endif()
     add_test(NAME cyimagelab.app.vision COMMAND "${CYIMAGELAB_CYTOOLS_PYTHON}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/vision_fixture.py" "$<TARGET_FILE:cyimagelab_app_tests>")
     add_test(NAME cyimagelab.app.mcp COMMAND "${CYIMAGELAB_CYTOOLS_PYTHON}"

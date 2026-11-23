@@ -15,7 +15,7 @@ struct ToolPanelActions {
 
 struct ToolEntry {
     Tool tool;
-    int family; // 0 editing clues, 1 hidden data, 2 local analyzers.
+    int family; // 0 editing clues, 1 hidden data, 2 image processing, 3 local analyzers.
     const char* icon;
     std::string name, summary;
 };

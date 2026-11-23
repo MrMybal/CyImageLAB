@@ -36,12 +36,18 @@ public:
     Engine engine;
     std::optional<ModelStore> model_store;
     std::shared_ptr<const GpuForensics> gpu;
+    // The same Vulkan device and shader compiler, for user shaders. Empty when Vulkan is not configured.
+    std::shared_ptr<const GpuDevice> gpu_device;
+    std::optional<ShaderCompiler> shader_compiler;
+    ShaderLanguage shader_language = ShaderLanguage::glsl;
     std::vector<std::string> diagnostics;
 };
 
 [[nodiscard]] std::shared_ptr<const Decoder> make_wic_decoder();
 [[nodiscard]] std::string encode_png_base64(std::size_t width, std::size_t height,
                                              std::span<const std::uint8_t> rgba);
+// Writes an RGBA8 image as PNG, replacing the file only once it is complete.
+void save_png(const std::filesystem::path&, std::size_t width, std::size_t height, std::span<const std::uint8_t> rgba);
 void save_report(const std::filesystem::path& path, const Report& report, bool include_map_values);
 void save_byte_range(const std::filesystem::path&, const Image&, ByteRange);
 void install_model(const AppConfig&, std::string_view id);

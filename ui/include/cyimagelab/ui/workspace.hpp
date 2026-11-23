@@ -57,7 +57,9 @@ bool draw_task_selection(std::array<bool, task_count>& tasks, std::span<const Ta
 void draw_origin_summary(const OriginSummary&);
 
 // ---- Viewer ----------------------------------------------------------------------------------------
-enum class ViewMode { original, map, overlay, reference };
+enum class ViewMode { original, map, overlay, reference, compare };
+// How the compare mode puts the image (A) and the reference or map (B) together.
+enum class CompareStyle { side_by_side, curtain, blink };
 
 struct ImageView {
     cyui::ImageData texture;
@@ -86,6 +88,11 @@ struct ViewerInput {
     const Finding* finding = nullptr;
     std::size_t annotation = no_selection;
     std::uint64_t vision_revision = 0;
+    // Every finding of the shown result. Located ones are outlined, and pairs such as "block.3.a" and
+    // "block.3.b" are linked.
+    std::span<const Finding> findings;
+    // Names shown for the image and reference layers. Empty keeps "Image" and "Reference".
+    std::string_view image_label, reference_label;
 };
 
 struct ViewerHit {
@@ -101,6 +108,10 @@ public:
     ViewMode mode = ViewMode::original;
     float overlay_opacity = 0.60f;
     bool annotations_visible = true;
+    CompareStyle compare_style = CompareStyle::curtain;
+    bool compare_map = false;   // Compare the image with the map instead of the reference.
+    float curtain = 0.5f;       // Curtain position across the image, 0 to 1.
+    bool blink_paused = false;
 
     void fit() noexcept { fit_pending_ = true; }
     void actual_size() noexcept { zoom_target_ = 1.0; }
@@ -111,6 +122,8 @@ private:
     bool fit_pending_ = true;
     double zoom_target_ = 0, zoom_factor_ = 0;
     ViewMode previous_mode_ = ViewMode::original;
+    CompareStyle previous_style_ = CompareStyle::curtain;
+    bool blink_shows_b_ = false;
     std::size_t width_ = 0, height_ = 0;
     std::uint64_t source_revision_ = 0;
     const Map* range_map_ = nullptr;

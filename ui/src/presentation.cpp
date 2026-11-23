@@ -259,7 +259,17 @@ void register_translations() {
         std::pair{"Setup needed", "À configurer"}, std::pair{"Signer", "Signataire"},
         std::pair{"AI detectors", "Détecteurs IA"},
         std::pair{"Raw detector scores, not calibrated probabilities.", "Scores bruts des détecteurs, non des probabilités calibrées."},
-        std::pair{"No result yet", "Aucun résultat pour l’instant"}
+        std::pair{"No result yet", "Aucun résultat pour l’instant"},
+        std::pair{"Compare", "Comparer"}, std::pair{"Side by side", "Côte à côte"}, std::pair{"Curtain", "Rideau"},
+        std::pair{"Blink", "Clignotement"}, std::pair{"Layer compared with the image", "Calque comparé à l’image"},
+        std::pair{"Image versus", "Image contre"}, std::pair{"Resume blinking", "Reprendre le clignotement"},
+        std::pair{"Pause blinking", "Mettre le clignotement en pause"},
+        std::pair{"The reference is stretched to the image size. Pixels do not correspond one to one.",
+                  "La référence est étirée à la taille de l’image. Les pixels ne correspondent pas un à un."},
+        std::pair{"Image, analysis map, map over the image, reference, or a comparison of two layers",
+                  "Image, carte d’analyse, carte superposée, référence ou comparaison de deux calques"},
+        std::pair{"Drag across the image to move the curtain.", "Glissez sur l’image pour déplacer le rideau."},
+        std::pair{"Click the image to switch between A and B.", "Cliquez sur l’image pour passer de A à B."}
     };
     cyui::TranslationCatalog french;
     for (const auto& [en, fr] : translations) french.emplace(std::string{"cyimagelab."} + en, fr);

@@ -536,6 +536,7 @@ ViewerInput resolve_viewer(const WorkspaceInput& input, const ReportSelection& s
         viewer.vision_revision = input.report_revision;
     }
     if (selection.finding) viewer.finding = selection.finding;
+    if (selection.result) viewer.findings = selection.result->findings;
     return viewer;
 }
 
