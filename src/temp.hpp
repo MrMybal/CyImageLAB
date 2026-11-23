@@ -29,8 +29,8 @@ public:
 
     ~TempDirectory() {
         std::error_code ignored;
-        for (const auto& path : files_) std::filesystem::remove(path, ignored);
-        std::filesystem::remove(directory_, ignored);
+        // External tools run in this directory and may leave their own files: remove the whole unique tree.
+        if (!directory_.empty()) std::filesystem::remove_all(directory_, ignored);
     }
 
     [[nodiscard]] const std::filesystem::path& directory() const noexcept { return directory_; }

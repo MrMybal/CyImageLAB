@@ -26,6 +26,7 @@ private:
         const char* name;
         std::array<char, 2048> value{};
         std::string discovered;
+        bool overflow = false; // The stored value is too long for the field and is kept unchanged.
     };
     struct Profile {
         LocalModelProfile model;
@@ -37,6 +38,7 @@ private:
     AppConfig original_;
     std::array<PathEntry, 9> paths_;
     std::array<char, 64> device_{};
+    bool device_overflow_ = false;
     std::vector<Profile> profiles_;
     std::string catalog_issue_;
 };

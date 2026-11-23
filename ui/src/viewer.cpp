@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <type_traits>
 
 namespace cyimagelab::ui {
 namespace {
@@ -113,27 +114,6 @@ ImU32 map_colour(float v, std::array<float, 2> range, bool categorical, bool ove
     return overlay ? cyui::alpha(ink, intensity * opacity) : cyui::mix(p.bg0, ink, intensity);
 }
 
-void range_caption(Extent grid, std::array<float, 2> range) {
-    const auto right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-    const auto legend_width = cyui::dp(96);
-    cyui::textDim("%zu x %zu    [%.5g, %.5g]", grid.width, grid.height, range[0], range[1]);
-    if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + legend_width > right) return;
-    ImGui::SameLine();
-    const auto pos = ImGui::GetCursorScreenPos();
-    const auto height = ImGui::GetTextLineHeight();
-    const auto top = pos.y + height * 0.30f;
-    const auto bottom = pos.y + height * 0.75f;
-    auto& draw = *ImGui::GetWindowDrawList();
-    constexpr int steps = 16;
-    for (int i = 0; i < steps; ++i) {
-        const auto v = std::lerp(range[0], range[1], (i + 0.5f) / steps);
-        draw.AddRectFilled({pos.x + legend_width * i / steps, top},
-                           {pos.x + legend_width * (i + 1) / steps, bottom},
-                           map_colour(v, range, false, false, 1));
-    }
-    ImGui::Dummy({legend_width, height});
-}
-
 bool contains(Region r, cyui::Point p) {
     return p.x >= r.x && p.y >= r.y && p.x < static_cast<double>(r.x) + r.width &&
            p.y < static_cast<double>(r.y) + r.height;
@@ -207,23 +187,74 @@ std::vector<std::uint8_t> mask_preview(const ImageMask& mask, Extent grid) {
     return cells;
 }
 
-void pixel_tooltip(const Pixels* pixels, ImagePoint coordinate) {
-    if (!pixels || !pixels->width || !pixels->height || !pixels->channels) return;
+
+std::string sample_text(double value, bool integral) {
+    char buffer[32]{};
+    if (integral) std::snprintf(buffer, sizeof buffer, "%.0f", value);
+    else std::snprintf(buffer, sizeof buffer, "%.4g", value);
+    return buffer;
+}
+
+// "R 120  G 64  B 3" for the pixel under the pointer, from the decoded samples.
+std::string pixel_values(const Pixels* pixels, ImagePoint coordinate) {
+    if (!pixels || !pixels->width || !pixels->height || !pixels->channels) return {};
     const auto x = static_cast<std::size_t>(coordinate.x), y = static_cast<std::size_t>(coordinate.y);
-    if (x >= pixels->width || y >= pixels->height) return;
+    if (x >= pixels->width || y >= pixels->height) return {};
+    std::string result;
     std::visit([&](const auto& data) {
+        using Value = typename std::decay_t<decltype(data)>::value_type;
         if (pixels->width > data.size() / pixels->height / pixels->channels) return;
         const auto offset = (y * pixels->width + x) * pixels->channels;
-        if (ImGui::BeginTooltip()) {
-            ImGui::Text("%s  %zu, %zu", text("Pixel").c_str(), x, y);
-            for (std::size_t c = 0; c < std::min<std::size_t>(pixels->channels, 8); ++c) {
-                const auto value = static_cast<double>(data[offset + c]);
-                if (c < pixels->channel_names.size()) ImGui::Text("%s  %.7g", pixels->channel_names[c].c_str(), value);
-                else ImGui::Text("%zu  %.7g", c + 1, value);
-            }
-            ImGui::EndTooltip();
+        for (std::size_t c = 0; c < std::min<std::size_t>(pixels->channels, 6); ++c) {
+            if (!result.empty()) result += "  ";
+            result += c < pixels->channel_names.size() ? pixels->channel_names[c] : std::to_string(c + 1);
+            result += ' ';
+            result += sample_text(static_cast<double>(data[offset + c]), std::is_integral_v<Value>);
         }
     }, pixels->samples);
+    return result;
+}
+
+void pixel_tooltip(const Pixels* pixels, ImagePoint coordinate) {
+    const auto values = pixel_values(pixels, coordinate);
+    if (values.empty() || !ImGui::BeginTooltip()) return;
+    ImGui::Text("%s  %.0f, %.0f", text("Pixel").c_str(), coordinate.x, coordinate.y);
+    cyui::textMono("%s", values.c_str());
+    ImGui::EndTooltip();
+}
+
+void colour_bar(std::array<float, 2> range, float width) {
+    const auto pos = ImGui::GetCursorScreenPos();
+    const auto height = ImGui::GetTextLineHeight();
+    const auto top = pos.y + height * 0.25f;
+    const auto bottom = pos.y + height * 0.80f;
+    auto& draw = *ImGui::GetWindowDrawList();
+    constexpr int steps = 24;
+    for (int i = 0; i < steps; ++i) {
+        const auto v = std::lerp(range[0], range[1], (i + 0.5f) / steps);
+        draw.AddRectFilled({pos.x + width * i / steps, top}, {pos.x + width * (i + 1) / steps, bottom},
+                           map_colour(v, range, false, false, 1));
+    }
+    draw.AddRect({pos.x, top}, {pos.x + width, bottom}, cyui::palette().line);
+    ImGui::Dummy({width, height});
+}
+
+// Writes `right` against the right edge of the current line when it fits.
+void right_text(const std::string& right) {
+    const auto width = ImGui::CalcTextSize(right.c_str()).x;
+    ImGui::SameLine();
+    const auto available = ImGui::GetContentRegionAvail().x;
+    if (width + cyui::dp(8) > available) {
+        ImGui::NewLine();
+        return;
+    }
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + available - width);
+    cyui::textDim("%s", right.c_str());
+}
+
+bool viewer_shortcut(ImGuiKey key) {
+    const auto& io = ImGui::GetIO();
+    return !io.WantTextInput && !io.KeyCtrl && ImGui::IsKeyPressed(key, false);
 }
 
 } // namespace
@@ -245,8 +276,12 @@ ViewerHit draw_viewer(const char* id, ViewerState& state, const ViewerInput& inp
     const ViewMode available_modes[]{ViewMode::original, ViewMode::map, ViewMode::overlay, ViewMode::reference};
     const char* captions[]{"Image", "Map", "Overlay", "Reference"};
     const bool enabled[]{original.width != 0, grid.width != 0, can_overlay, reference.width != 0};
-    if (ImGui::BeginChild(id, size, ImGuiChildFlags_Borders,
-                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+    const bool visible = [&] {
+        const cyui::ScopedVar padding(ImGuiStyleVar_WindowPadding, cyui::dp(6, 6));
+        return ImGui::BeginChild(id, size, ImGuiChildFlags_Borders,
+                                 ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    }();
+    if (visible) {
         if (!original.width && !grid.width && !reference.width) {
             cyui::emptyState(text("No image").c_str(), text("Open an image to inspect it.").c_str(), cyui::icon::photo);
             ImGui::EndChild();
@@ -265,32 +300,60 @@ ViewerHit draw_viewer(const char* id, ViewerState& state, const ViewerInput& inp
             ++count;
         }
         if (selected < 0) selected = 0;
+
+        // Toolbar: view mode, zoom, annotations, opacity.
         const auto toolbar_width = ImGui::GetContentRegionAvail().x;
-        if (toolbar_width > cyui::dp(440)) {
-            cyui::segmented("##view-mode", labels.data(), count, &selected, std::min(cyui::dp(390), toolbar_width - cyui::dp(36)));
+        const auto overlay_now = modes[selected] == ViewMode::overlay;
+        const auto controls = cyui::dp(overlay_now ? 330.0f : 190.0f);
+        if (toolbar_width - controls > cyui::dp(250)) {
+            cyui::segmented("##view-mode", labels.data(), count, &selected,
+                            std::min(cyui::dp(84.0f) * count, toolbar_width - controls));
         } else {
-            cyui::combo("##view-mode", &selected, labels.data(), count, std::max(cyui::dp(70), toolbar_width - cyui::dp(36)));
+            cyui::combo("##view-mode", &selected, labels.data(), count,
+                        std::max(cyui::dp(90), std::min(cyui::dp(150), toolbar_width - controls)));
         }
+        if (ImGui::IsItemHovered()) cyui::tooltip(text("Image, analysis map, map over the image, or reference").c_str());
         state.mode = modes[selected];
         hit.mode = state.mode;
         ImGui::SameLine();
-        if (cyui::iconButton(cyui::icon::zoomIn, text("Fit image").c_str())) state.fit();
+        cyui::toolbarSeparator();
+        ImGui::SameLine();
+        if (cyui::iconButton(cyui::icon::zoomOut, text("Zoom out (-)").c_str())) state.zoom_by(1 / 1.25);
+        ImGui::SameLine(0, cyui::dp(2));
+        if (cyui::iconButton(cyui::icon::zoomIn, text("Zoom in (+)").c_str())) state.zoom_by(1.25);
+        ImGui::SameLine(0, cyui::dp(2));
+        if (cyui::ghostButton("1:1")) state.actual_size();
+        if (ImGui::IsItemHovered()) cyui::tooltip(text("Actual pixels (1)").c_str());
+        ImGui::SameLine(0, cyui::dp(2));
+        if (cyui::iconButton(cyui::icon::viewAll, text("Fit image (F)").c_str())) state.fit();
         const auto overlay = state.mode == ViewMode::overlay;
+        const bool has_marks = input.vision || (input.finding && input.finding->region);
+        if (has_marks && (state.mode == ViewMode::original || overlay)) {
+            ImGui::SameLine();
+            cyui::toolbarSeparator();
+            ImGui::SameLine();
+            if (cyui::iconButton(state.annotations_visible ? cyui::icon::view : cyui::icon::hide,
+                                 text("Show annotations and findings").c_str(), state.annotations_visible)) {
+                state.annotations_visible = !state.annotations_visible;
+            }
+        }
         if (overlay) {
+            ImGui::SameLine();
+            cyui::toolbarSeparator();
+            ImGui::SameLine();
             cyui::textDim("%s", text("Opacity").c_str());
             ImGui::SameLine();
-            cyui::sliderBar("##opacity", &state.overlay_opacity, 0.0f, 1.0f, "%.2f", cyui::dp(108));
-        }
-        if ((input.vision || (input.finding && input.finding->region)) &&
-            (state.mode == ViewMode::original || overlay)) {
-            if (overlay) ImGui::SameLine();
-            ImGui::Checkbox(label("Annotations").c_str(), &state.annotations_visible);
+            cyui::sliderBar("##opacity", &state.overlay_opacity, 0.0f, 1.0f, "%.2f",
+                            std::max(cyui::dp(60), std::min(cyui::dp(120), ImGui::GetContentRegionAvail().x)));
         }
         if (overlay && !aligned) {
             const std::string_view name = input.layer.map->name;
-            ImGui::TextWrapped("%s", text(name == "frequency-log-power" || name == "fft-log-magnitude"
+            const cyui::ScopedFont small(nullptr, 0.9f);
+            ImGui::PushTextWrapPos();
+            cyui::textFaint("%s", text(name == "frequency-log-power" || name == "fft-log-magnitude"
                 ? "Visual comparison. The spectrum cells represent frequencies."
                 : "Visual comparison. This map has no recorded alignment with the image.").c_str());
+            ImGui::PopTextWrapPos();
         }
 
         const auto showing_reference = state.mode == ViewMode::reference;
@@ -323,21 +386,38 @@ ViewerHit draw_viewer(const char* id, ViewerState& state, const ViewerInput& inp
         }
 
         const auto room = ImGui::GetContentRegionAvail();
-        const auto status_height = ImGui::GetTextLineHeightWithSpacing() * (using_layer ? 2 : 1);
+        const auto status_height = ImGui::GetTextLineHeightWithSpacing() * (using_layer ? 2 : 1) + cyui::dp(2);
         const auto opacity = std::isfinite(state.overlay_opacity) ? std::clamp(state.overlay_opacity, 0.0f, 1.0f) : 0.6f;
         const auto tile_side = overlay && aligned ? tiles : 0;
+        constexpr float min_zoom = 0.00001f, max_zoom = 64.0f;
         {
             cyui::CanvasOptions settings;
             settings.grid = false;
-            settings.minZoom = 0.00001f;
+            settings.minZoom = min_zoom;
+            settings.maxZoom = max_zoom;
             cyui::CanvasScope canvas("##image-canvas", state.canvas_,
                                      {room.x, std::max(cyui::dp(28), room.y - status_height)}, settings);
             const auto& frame = canvas.frame();
             auto& view = state.canvas_.view;
+            if (frame.hovered) {
+                if (viewer_shortcut(ImGuiKey_F)) state.fit();
+                if (viewer_shortcut(ImGuiKey_1) || viewer_shortcut(ImGuiKey_Keypad1)) state.actual_size();
+                if (viewer_shortcut(ImGuiKey_Equal) || viewer_shortcut(ImGuiKey_KeypadAdd)) state.zoom_by(1.25);
+                if (viewer_shortcut(ImGuiKey_Minus) || viewer_shortcut(ImGuiKey_KeypadSubtract)) state.zoom_by(1 / 1.25);
+            }
             if (state.fit_pending_ || (frame.hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))) {
                 view.fit({0, 0}, {static_cast<double>(size_px.width), static_cast<double>(size_px.height)},
                          frame.bounds.size(), cyui::dp(14));
                 state.fit_pending_ = false;
+                state.zoom_target_ = state.zoom_factor_ = 0;
+            }
+            if (state.zoom_target_ > 0 || state.zoom_factor_ > 0) {
+                const auto target = state.zoom_target_ > 0 ? state.zoom_target_ : view.zoom * state.zoom_factor_;
+                const ImVec2 centre{(frame.bounds.min.x + frame.bounds.max.x) * 0.5f,
+                                    (frame.bounds.min.y + frame.bounds.max.y) * 0.5f};
+                view.zoomAt(centre, std::clamp(target, static_cast<double>(min_zoom), static_cast<double>(max_zoom)),
+                            frame.bounds.min);
+                state.zoom_target_ = state.zoom_factor_ = 0;
             }
             auto& draw = *ImGui::GetWindowDrawList();
             const auto origin = frame.bounds.min;
@@ -415,33 +495,46 @@ ViewerHit draw_viewer(const char* id, ViewerState& state, const ViewerInput& inp
                               !state.canvas_.panning;
             }
         }
+
+        // Status strip: position and samples on the left, size and zoom on the right.
+        char zoom[96]{};
+        std::snprintf(zoom, sizeof zoom, "%zu x %zu   %s %.0f%%", size_px.width, size_px.height,
+                      text("Zoom").c_str(), state.canvas_.view.zoom * 100);
+        if (hit.image_pixel) {
+            const auto values = pixel_values(image.pixels, *hit.image_pixel);
+            cyui::textMono("%.0f, %.0f%s%s", hit.image_pixel->x, hit.image_pixel->y, values.empty() ? "" : "   ",
+                           values.c_str());
+        } else if (showing_reference && !image.name.empty()) {
+            cyui::textDim("%s  %s", text("Reference").c_str(), std::string(image.name).c_str());
+        } else {
+            cyui::textFaint("%s", text("Wheel: zoom   Middle drag: pan   Double click: fit").c_str());
+        }
+        right_text(zoom);
         if (using_layer) {
-            if (hit.map_cell && hit.map_value) {
-                cyui::textDim("%s  %.0f, %.0f    %.7g", text("Cell").c_str(), hit.map_cell->x, hit.map_cell->y, *hit.map_value);
-            } else if (input.layer.categorical) {
-                cyui::textDim("%s    %zu x %zu", text("Labels").c_str(), grid.width, grid.height);
+            if (input.layer.categorical) {
+                cyui::textDim("%s  %zu x %zu", text("Labels").c_str(), grid.width, grid.height);
             } else if (state.has_range_) {
-                range_caption(grid, state.range_);
+                char low[32]{}, high[32]{};
+                std::snprintf(low, sizeof low, "%.4g", state.range_[0]);
+                std::snprintf(high, sizeof high, "%.4g", state.range_[1]);
+                cyui::textDim("%s", low);
+                ImGui::SameLine();
+                colour_bar(state.range_, std::min(cyui::dp(140), std::max(cyui::dp(40), ImGui::GetContentRegionAvail().x * 0.3f)));
+                ImGui::SameLine();
+                cyui::textDim("%s", high);
             } else {
                 cyui::textDim("%s", text("No numeric values").c_str());
             }
-        }
-        if (hit.image_pixel) {
-            cyui::textDim("%s  %.0f, %.0f    %s  %.0f%%", text("Pixel").c_str(), hit.image_pixel->x,
-                        hit.image_pixel->y, text("Zoom").c_str(), state.canvas_.view.zoom * 100);
-        } else {
-            cyui::textDim("%zu x %zu    %s  %.0f%%", size_px.width, size_px.height,
-                        text("Zoom").c_str(), state.canvas_.view.zoom * 100);
-        }
-        if (showing_reference && !image.name.empty()) {
-            ImGui::SameLine(0, cyui::dp(12));
-            const auto filename = std::string(image.name);
-            const auto available = ImGui::GetContentRegionAvail().x;
-            if (available > 0) {
-                cyui::clippedText(ImGui::GetWindowDrawList(), ImGui::GetCursorScreenPos(), available,
-                                  cyui::palette().textDim, filename.c_str());
-                ImGui::Dummy({available, ImGui::GetTextLineHeight()});
+            char cell[128]{};
+            if (hit.map_cell && hit.map_value) {
+                std::snprintf(cell, sizeof cell, "%s %.0f, %.0f = %.6g", text("Cell").c_str(),
+                              hit.map_cell->x, hit.map_cell->y, *hit.map_value);
+            } else if (hit.map_cell) {
+                std::snprintf(cell, sizeof cell, "%s %.0f, %.0f", text("Cell").c_str(), hit.map_cell->x, hit.map_cell->y);
+            } else {
+                std::snprintf(cell, sizeof cell, "%s %zu x %zu", text("Map").c_str(), grid.width, grid.height);
             }
+            right_text(cell);
         }
     }
     ImGui::EndChild();

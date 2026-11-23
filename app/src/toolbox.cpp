@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <limits>
 
 namespace cyimagelab::app {
 namespace {
@@ -13,27 +14,27 @@ std::string tr(const char* value) { return cyui::tr((std::string("tool.") + valu
 std::string label(const char* value) { return cyui::trLabel((std::string("tool.") + value).c_str(), value); }
 
 enum class Family { manipulation, data, modules };
-struct Entry { Tool tool; Family family; const char* name; const char* help; const char* read; };
+struct Entry { Tool tool; Family family; const char* icon; const char* name; const char* help; const char* read; };
 constexpr std::array entries{
-    Entry{Tool::ela, Family::manipulation, "JPEG error levels (ELA)", "Compare the image to a JPEG recompression at the chosen quality.",
+    Entry{Tool::ela, Family::manipulation, cyui::icon::brightness, "JPEG error levels (ELA)", "Compare the image to a JPEG recompression at the chosen quality.",
           "Bright areas changed more when recompressed. Strong edges and textures can produce the same signal as local edits."},
-    Entry{Tool::difference, Family::manipulation, "Pixel comparison", "Open a reference image of the same dimensions.",
+    Entry{Tool::difference, Family::manipulation, cyui::icon::sync, "Pixel comparison", "Open a reference image of the same dimensions.",
           "Bright pixels differ more. Check alignment first: a small shift can highlight the whole image."},
-    Entry{Tool::noise, Family::manipulation, "Noise residual", "Inspect local differences in fine image detail.",
+    Entry{Tool::noise, Family::manipulation, cyui::icon::equalizer, "Noise residual", "Inspect local differences in fine image detail.",
           "Compare neighboring regions of similar texture. Edges, sharpening and compression affect the residual."},
-    Entry{Tool::repeated_blocks, Family::manipulation, "Repeated blocks", "Locate exact repeated luminance blocks and select each pair in Findings.",
+    Entry{Tool::repeated_blocks, Family::manipulation, cyui::icon::copy, "Repeated blocks", "Locate exact repeated luminance blocks and select each pair in Findings.",
           "A matched pair can come from a repeated pattern or a copy. Inspect both positions in the original."},
-    Entry{Tool::spectrum, Family::manipulation, "Frequency spectrum", "Inspect repeated patterns in the spatial frequencies.",
+    Entry{Tool::spectrum, Family::manipulation, cyui::icon::grid, "Frequency spectrum", "Inspect repeated patterns in the spatial frequencies.",
           "A peak represents a repeating pattern. Regular textures and processing can both leave peaks."},
-    Entry{Tool::jpeg_sweep, Family::manipulation, "JPEG quality sweep", "Compare several JPEG recompressions. Separate increasing qualities with commas.",
+    Entry{Tool::jpeg_sweep, Family::manipulation, cyui::icon::sort, "JPEG quality sweep", "Compare several JPEG recompressions. Separate increasing qualities with commas.",
           "Use the map to compare regions of similar detail. The best tested quality is a measurement under this recompression, with unknown history."},
-    Entry{Tool::bit_plane, Family::data, "Bit plane", "Display one bit from an integer pixel channel.",
+    Entry{Tool::bit_plane, Family::data, cyui::icon::list, "Bit plane", "Display one bit from an integer pixel channel.",
           "Each pixel is either 0 or 1. Smooth patterns or noise may occur naturally in the chosen channel."},
-    Entry{Tool::extract_bits, Family::data, "Extract bits", "Read a pixel bitstream as hexadecimal and printable text in Details.",
+    Entry{Tool::extract_bits, Family::data, cyui::icon::code, "Extract bits", "Read a pixel bitstream as hexadecimal and printable text in the Fields tab.",
           "Look for a repeatable header or readable sequence. Isolated printable characters can occur by chance."},
-    Entry{Tool::gpu_tiles, Family::modules, "GPU tile statistics", "Measure the mean, variance, minimum and maximum for each tile.",
+    Entry{Tool::gpu_tiles, Family::modules, cyui::icon::tiles, "GPU tile statistics", "Measure the mean, variance, minimum and maximum for each tile.",
           "Compare tiles of similar content. A tile’s variance is affected by contrast, texture and noise."},
-    Entry{Tool::installed, Family::modules, "Installed analyzer", "Run one local analyzer or plugin with its configured parameters.",
+    Entry{Tool::installed, Family::modules, cyui::icon::library, "Installed analyzer", "Run one local analyzer or plugin with its configured parameters.",
           "Use the selected analyzer’s interpretation in the result panel."}
 };
 
@@ -69,7 +70,7 @@ void register_toolbox_translations() {
         {"tool.Inspect local differences in fine image detail.", "Met en évidence les variations locales dans les détails fins."},
         {"tool.Open a reference image of the same dimensions.", "Ouvrez une image de référence de mêmes dimensions."},
         {"tool.Display one bit from an integer pixel channel.", "Affiche un bit d’un canal de pixels entiers."},
-        {"tool.Read a pixel bitstream as hexadecimal and printable text in Details.", "Lit le flux de bits. Consultez l’hexadécimal et le texte dans Détails."},
+        {"tool.Read a pixel bitstream as hexadecimal and printable text in the Fields tab.", "Lit le flux de bits. L’hexadécimal et le texte apparaissent dans l’onglet Champs."},
         {"tool.Inspect repeated patterns in the spatial frequencies.", "Permet d’observer les motifs périodiques dans les fréquences spatiales."},
         {"tool.Locate exact repeated luminance blocks and select each pair in Findings.", "Repère les blocs de luminance identiques. Sélectionnez chaque paire dans Constats."},
         {"tool.Compare several JPEG recompressions. Separate increasing qualities with commas.", "Compare plusieurs recompressions JPEG. Séparez les qualités croissantes par des virgules."},
@@ -100,22 +101,54 @@ void register_toolbox_translations() {
         {"tool.Each pixel is either 0 or 1. Smooth patterns or noise may occur naturally in the chosen channel.", "Chaque pixel vaut 0 ou 1. Des motifs réguliers ou du bruit peuvent apparaître naturellement dans le canal choisi."},
         {"tool.Look for a repeatable header or readable sequence. Isolated printable characters can occur by chance.", "Cherche un en-tête reconnaissable ou une séquence lisible. Des caractères isolés peuvent apparaître par hasard."},
         {"tool.Compare tiles of similar content. A tile’s variance is affected by contrast, texture and noise.", "Compare des tuiles de contenu similaire. Le contraste, la texture et le bruit influencent la variance."},
-        {"tool.Use the selected analyzer’s interpretation in the result panel.", "Le panneau de résultat explique la portée de l’analyseur choisi."}
+        {"tool.Use the selected analyzer’s interpretation in the result panel.", "Le panneau de résultat explique la portée de l’analyseur choisi."},
+        {"tool.EDITING CLUES", "INDICES DE RETOUCHE"}, {"tool.HIDDEN DATA", "DONNÉES CACHÉES"},
+        {"tool.LOCAL ANALYZERS", "ANALYSEURS LOCAUX"}, {"tool.Parameters", "Paramètres"},
+        {"tool.This tool has no parameters.", "Cet outil n’a pas de paramètre."},
+        {"tool.JPEG quality used for the recompression.", "Qualité JPEG utilisée pour la recompression."},
+        {"tool.0 is the least significant bit.", "0 correspond au bit de poids faible."}
     });
 }
 
-bool Toolbox::draw_navigation(bool active) {
+namespace {
+constexpr std::array family_titles{"Editing clues", "Hidden data", "Local analyzers"};
+constexpr std::array family_overlines{"EDITING CLUES", "HIDDEN DATA", "LOCAL ANALYZERS"};
+} // namespace
+
+std::vector<ToolEntry> tool_entries() {
+    std::vector<ToolEntry> result;
+    result.reserve(entries.size());
+    for (const auto& entry : entries) {
+        result.push_back({entry.tool, static_cast<int>(entry.family), entry.icon, tr(entry.name), tr(entry.help)});
+    }
+    return result;
+}
+
+std::string tool_family_label(int family) {
+    return family >= 0 && family < static_cast<int>(family_titles.size()) ? tr(family_titles[family]) : std::string{};
+}
+
+void Toolbox::select(Tool tool) noexcept {
+    if (options_.tool != tool) error_.clear();
+    options_.tool = tool;
+}
+
+bool Toolbox::draw_navigation(bool active, bool compact) {
     bool chosen = false;
-    constexpr std::array groups{std::pair{Family::manipulation, "Editing clues"},
-        std::pair{Family::data, "Hidden data"}, std::pair{Family::modules, "Local analyzers"}};
-    for (const auto& [family, title] : groups) {
-        cyui::sidebarGroup(tr(title).c_str());
+    for (std::size_t family = 0; family < family_titles.size(); ++family) {
+        if (compact) cyui::divider(4);
+        else cyui::sidebarGroup(tr(family_overlines[family]).c_str());
         for (const auto& entry : entries) {
-            if (entry.family != family) continue;
-            if (ImGui::Selectable(label(entry.name).c_str(), active && options_.tool == entry.tool,
-                                  ImGuiSelectableFlags_None, {0, cyui::dp(24)})) {
-                if (!active || options_.tool != entry.tool) error_.clear();
-                options_.tool = entry.tool;
+            if (static_cast<std::size_t>(entry.family) != family) continue;
+            const bool current = active && options_.tool == entry.tool;
+            const auto name = tr(entry.name);
+            const bool clicked = compact
+                ? cyui::iconButton(entry.icon, name.c_str(), current, 0,
+                                   {ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight() + cyui::dp(6)})
+                : cyui::sidebarItem(entry.icon, name.c_str(), current);
+            if (!compact && ImGui::IsItemHovered()) cyui::tooltip(tr(entry.help).c_str());
+            if (clicked) {
+                select(entry.tool);
                 chosen = true;
             }
         }
@@ -128,8 +161,13 @@ ToolPanelActions Toolbox::draw(const WorkspaceEngine& runtime, bool has_file, co
     ToolPanelActions actions;
     const cyui::ScopedDisabled blocked(busy);
     const auto current = std::ranges::find(entries, options_.tool, &Entry::tool);
+    cyui::overline(tr(family_overlines[static_cast<std::size_t>(current->family)]).c_str());
     cyui::heading(tr(current->name).c_str(), 2);
-    ImGui::TextWrapped("%s", tr(current->help).c_str());
+    {
+        const cyui::ScopedColor dim(ImGuiCol_Text, cyui::palette().textDim);
+        ImGui::TextWrapped("%s", tr(current->help).c_str());
+    }
+    cyui::space(6);
 
     const auto tool = options_.tool;
     const int bits = image && std::holds_alternative<std::vector<std::uint16_t>>(image->samples) ? 16 :
@@ -137,85 +175,94 @@ ToolPanelActions Toolbox::draw(const WorkspaceEngine& runtime, bool has_file, co
     const bool needs_bits = tool == Tool::bit_plane || tool == Tool::extract_bits;
     const bool supports_gpu = tool == Tool::ela || tool == Tool::difference || tool == Tool::noise;
     const bool has_parameters = tool != Tool::noise || runtime.gpu;
-    if (has_parameters && cyui::beginProperties("##manual-parameters", 160)) {
-        const auto number = [](const char* name, int& value, int lo, int hi) {
-            value = std::clamp(value, lo, hi);
-            cyui::property(tr(name).c_str());
-            ImGui::SetNextItemWidth(cyui::dp(240));
-            ImGui::SliderInt((std::string("##") + name).c_str(), &value, lo, hi, "%d", ImGuiSliderFlags_AlwaysClamp);
-        };
-        if (tool == Tool::ela) number("Quality", options_.quality, 1, 100);
-        if (tool == Tool::difference) {
-            cyui::property(tr("Reference").c_str());
-            actions.open_reference = cyui::button(label("Open reference").c_str());
-        }
-        if (supports_gpu && runtime.gpu) {
-            cyui::property(tr("Use GPU").c_str());
-            ImGui::Checkbox("##gpu", &options_.use_gpu);
-        }
-        if (needs_bits && bits) {
-            cyui::property(tr("Channel").c_str());
-            options_.channel = std::clamp(options_.channel, 0, static_cast<int>(image->channels) - 1);
-            const auto channel_name = [&](std::size_t index) {
-                return index < image->channel_names.size() ? image->channel_names[index] : std::to_string(index);
+    if (cyui::beginCard("##parameters", tr("Parameters").c_str())) {
+        if (!has_parameters) cyui::textFaint("%s", tr("This tool has no parameters.").c_str());
+        if (has_parameters && cyui::beginProperties("##manual-parameters", 120)) {
+            const auto number = [](const char* name, int& value, int lo, int hi, const char* help = nullptr) {
+                value = std::clamp(value, lo, hi);
+                const auto explanation = help ? tr(help) : std::string{};
+                cyui::property(tr(name).c_str(), help ? explanation.c_str() : nullptr);
+                ImGui::SetNextItemWidth(-1);
+                ImGui::SliderInt((std::string("##") + name).c_str(), &value, lo, hi, "%d", ImGuiSliderFlags_AlwaysClamp);
             };
-            ImGui::SetNextItemWidth(cyui::dp(240));
-            if (ImGui::BeginCombo("##channel", channel_name(static_cast<std::size_t>(options_.channel)).c_str())) {
-                for (std::size_t index = 0; index < image->channels; ++index) {
-                    const auto key = std::to_string(index);
-                    const cyui::ScopedID scope(key.c_str());
-                    if (ImGui::Selectable(channel_name(index).c_str(), index == static_cast<std::size_t>(options_.channel)))
-                        options_.channel = static_cast<int>(index);
+            if (tool == Tool::ela) number("Quality", options_.quality, 1, 100, "JPEG quality used for the recompression.");
+            if (tool == Tool::difference) {
+                cyui::property(tr("Reference").c_str());
+                actions.open_reference = cyui::button(label("Open reference").c_str(), cyui::Variant::secondary, {-1, 0});
+            }
+            if (supports_gpu && runtime.gpu) {
+                cyui::property(tr("Use GPU").c_str());
+                cyui::toggleSwitch("##gpu", &options_.use_gpu);
+            }
+            if (needs_bits && bits) {
+                cyui::property(tr("Channel").c_str());
+                options_.channel = std::clamp(options_.channel, 0, static_cast<int>(image->channels) - 1);
+                const auto channel_name = [&](std::size_t index) {
+                    return index < image->channel_names.size() ? image->channel_names[index] : std::to_string(index);
+                };
+                ImGui::SetNextItemWidth(-1);
+                if (ImGui::BeginCombo("##channel", channel_name(static_cast<std::size_t>(options_.channel)).c_str())) {
+                    for (std::size_t index = 0; index < image->channels; ++index) {
+                        const auto key = std::to_string(index);
+                        const cyui::ScopedID scope(key.c_str());
+                        if (ImGui::Selectable(channel_name(index).c_str(), index == static_cast<std::size_t>(options_.channel)))
+                            options_.channel = static_cast<int>(index);
+                    }
+                    ImGui::EndCombo();
                 }
-                ImGui::EndCombo();
-            }
-            number("Bit", options_.bit, 0, bits - 1);
-            if (tool == Tool::extract_bits) {
-                number("Start pixel", options_.offset, 0, static_cast<int>(image->width * image->height - 1));
-                number("Byte limit", options_.byte_limit, 1, 4096);
-                cyui::property(tr("Read by column").c_str());
-                ImGui::Checkbox("##columns", &options_.column_major);
-                cyui::property(tr("Least significant bit first").c_str());
-                ImGui::Checkbox("##least", &options_.lsb_first);
-            }
-        }
-        if (tool == Tool::spectrum) {
-            cyui::property(tr("FFT max side").c_str());
-            ImGui::SetNextItemWidth(cyui::dp(240));
-            if (ImGui::BeginCombo("##fft", std::to_string(options_.fft_side).c_str())) {
-                for (const int size : {16, 32, 64, 128, 256, 512, 1024}) {
-                    if (ImGui::Selectable(std::to_string(size).c_str(), size == options_.fft_side)) options_.fft_side = size;
+                number("Bit", options_.bit, 0, bits - 1, "0 is the least significant bit.");
+                if (tool == Tool::extract_bits) {
+                    const auto pixels = image->width * image->height;
+                    number("Start pixel", options_.offset, 0,
+                           static_cast<int>(std::min<std::size_t>(pixels ? pixels - 1 : 0, std::numeric_limits<int>::max())));
+                    number("Byte limit", options_.byte_limit, 1, 4096);
+                    cyui::property(tr("Read by column").c_str());
+                    cyui::toggleSwitch("##columns", &options_.column_major);
+                    cyui::property(tr("Least significant bit first").c_str());
+                    cyui::toggleSwitch("##least", &options_.lsb_first);
                 }
-                ImGui::EndCombo();
             }
-        }
-        if (tool == Tool::repeated_blocks) {
-            number("Block side", options_.block_side, 2, 32);
-            number("Match limit", options_.match_limit, 1, 256);
-        }
-        if (tool == Tool::jpeg_sweep) {
-            cyui::property(tr("Qualities").c_str());
-            ImGui::SetNextItemWidth(cyui::dp(240));
-            ImGui::InputText("##qualities", qualities_.data(), qualities_.size());
-        }
-        if (tool == Tool::gpu_tiles) number("Tile side", options_.tile_side, 8, 256);
-        if (tool == Tool::installed) {
-            const auto catalog = runtime.engine.analyzer_catalog();
-            if (std::ranges::find(catalog, options_.analyzer, &std::pair<std::string, Task>::first) == catalog.end())
-                options_.analyzer.clear();
-            cyui::property(tr("Analyzer").c_str());
-            ImGui::SetNextItemWidth(cyui::dp(300));
-            const auto current_name = options_.analyzer.empty() ? tr("Select an analyzer") : ui::analyzer_label(options_.analyzer);
-            if (ImGui::BeginCombo("##analyzer", current_name.c_str())) {
-                for (const auto& item : catalog) {
-                    const auto name = ui::analyzer_label(item.first) + "###" + item.first;
-                    if (ImGui::Selectable(name.c_str(), item.first == options_.analyzer)) options_.analyzer = item.first;
+            if (tool == Tool::spectrum) {
+                cyui::property(tr("FFT max side").c_str());
+                ImGui::SetNextItemWidth(-1);
+                if (ImGui::BeginCombo("##fft", std::to_string(options_.fft_side).c_str())) {
+                    for (const int size : {16, 32, 64, 128, 256, 512, 1024}) {
+                        if (ImGui::Selectable(std::to_string(size).c_str(), size == options_.fft_side)) options_.fft_side = size;
+                    }
+                    ImGui::EndCombo();
                 }
-                ImGui::EndCombo();
             }
+            if (tool == Tool::repeated_blocks) {
+                number("Block side", options_.block_side, 2, 32);
+                number("Match limit", options_.match_limit, 1, 256);
+            }
+            if (tool == Tool::jpeg_sweep) {
+                cyui::property(tr("Qualities").c_str());
+                ImGui::SetNextItemWidth(-1);
+                ImGui::InputText("##qualities", qualities_.data(), qualities_.size());
+            }
+            if (tool == Tool::gpu_tiles) number("Tile side", options_.tile_side, 8, 256);
+            if (tool == Tool::installed) {
+                const auto catalog = runtime.engine.analyzer_catalog();
+                if (std::ranges::find(catalog, options_.analyzer, &std::pair<std::string, Task>::first) == catalog.end())
+                    options_.analyzer.clear();
+                cyui::property(tr("Analyzer").c_str());
+                ImGui::SetNextItemWidth(-1);
+                const auto current_name = options_.analyzer.empty() ? tr("Select an analyzer") : ui::analyzer_label(options_.analyzer);
+                if (ImGui::BeginCombo("##analyzer", current_name.c_str())) {
+                    for (const auto& item : catalog) {
+                        const auto name = ui::analyzer_label(item.first) + "###" + item.first;
+                        if (ImGui::Selectable(name.c_str(), item.first == options_.analyzer)) options_.analyzer = item.first;
+                        if (ImGui::IsItemHovered()) cyui::tooltip(ui::task_label(item.second).c_str());
+                    }
+                    ImGui::EndCombo();
+                }
+            }
+            cyui::endProperties();
         }
-        cyui::endProperties();
     }
+    cyui::endCard();
+
     const char* unavailable = !has_file ? "Open an image to run this tool." : nullptr;
     if (!unavailable && tool != Tool::installed && !image) unavailable = "This tool requires a decoded image.";
     if (!unavailable && needs_bits && !bits) unavailable = "This tool requires integer pixel samples.";
@@ -225,10 +272,11 @@ ToolPanelActions Toolbox::draw(const WorkspaceEngine& runtime, bool has_file, co
     if (!unavailable && tool == Tool::gpu_tiles && !runtime.gpu)
         unavailable = "This tool requires Vulkan compute. See Settings.";
     if (!unavailable && tool == Tool::installed && options_.analyzer.empty()) unavailable = "Select an analyzer";
-    if (unavailable) cyui::textDim("%s", tr(unavailable).c_str());
+    cyui::space(4);
+    if (unavailable) cyui::callout(cyui::Tone::neutral, tr(unavailable).c_str());
     {
         const cyui::ScopedDisabled disabled(unavailable != nullptr);
-        if (cyui::primaryButton(label("Run tool").c_str())) {
+        if (cyui::primaryButton(label("Run tool").c_str(), {-1, 0})) {
             auto request = options_;
             request.use_gpu = supports_gpu && runtime.gpu && options_.use_gpu;
             if (tool == Tool::jpeg_sweep) request.qualities = parse_qualities(qualities_.data());
@@ -239,15 +287,18 @@ ToolPanelActions Toolbox::draw(const WorkspaceEngine& runtime, bool has_file, co
             }
         }
     }
-    ImGui::SameLine();
     {
         const cyui::ScopedDisabled disabled(!has_result);
-        actions.export_report = cyui::button(label("Export result").c_str());
+        actions.export_report = cyui::iconTextButton(cyui::icon::exportFile, label("Export result").c_str(),
+                                                     cyui::Variant::secondary, {-1, 0});
     }
     if (!error_.empty()) cyui::callout(cyui::Tone::error, error_.c_str());
-    cyui::sectionTitle(tr("How to read the result").c_str());
-    ImGui::TextWrapped("%s", tr(current->read).c_str());
-    cyui::divider();
+    cyui::space(6);
+    if (cyui::beginSection(label("How to read the result").c_str())) {
+        const cyui::ScopedColor dim(ImGuiCol_Text, cyui::palette().textDim);
+        ImGui::TextWrapped("%s", tr(current->read).c_str());
+        cyui::endSection();
+    }
     return actions;
 }
 

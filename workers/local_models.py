@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+import time
 from types import SimpleNamespace
 import zipfile
 
@@ -17,10 +18,25 @@ os.environ["TRANSFORMERS_OFFLINE"] = "1"
 os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 
 
+STALE_SNAPSHOT_SECONDS = 24 * 3600
+
+
+def remove_stale_snapshots(parent):
+    """Remove snapshots left behind when a previous worker was terminated (timeout or cancellation)."""
+    now = time.time()
+    for entry in parent.glob("cyimagelab-model-*"):
+        try:
+            if entry.is_dir() and not entry.is_symlink() and now - entry.stat().st_mtime > STALE_SNAPSHOT_SECONDS:
+                shutil.rmtree(entry, ignore_errors=True)
+        except OSError:
+            pass
+
+
 @contextlib.contextmanager
 def snapshot(artifacts):
     sources = [Path(item["path"]) for item in artifacts]
     parent = Path(os.path.commonpath([str(path.parent) for path in sources]))
+    remove_stale_snapshots(parent)
     with tempfile.TemporaryDirectory(prefix="cyimagelab-model-", dir=parent) as temporary:
         local = Path(temporary)
         for item, source in zip(artifacts, sources, strict=True):

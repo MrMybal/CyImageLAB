@@ -53,6 +53,9 @@ struct BorrowedImage {
             image.pixels = &pixels;
         }
     }
+    // image.pixels and pixels.channel_names point into this object: a copy or move would leave them dangling.
+    BorrowedImage(const BorrowedImage&) = delete;
+    BorrowedImage& operator=(const BorrowedImage&) = delete;
 };
 
 struct Module {
@@ -170,9 +173,8 @@ public:
 
     AnalysisResult analyze(const AnalysisContext& ctx) const override {
         const BorrowedImage image(ctx.image, needs_pixels() ? ctx.pixels : nullptr);
-        const auto reference = ctx.reference ?
-            std::optional<BorrowedImage>(std::in_place, *ctx.reference,
-                needs_reference_pixels() ? ctx.reference_pixels : nullptr) : std::nullopt;
+        std::optional<BorrowedImage> reference;
+        if (ctx.reference) reference.emplace(*ctx.reference, needs_reference_pixels() ? ctx.reference_pixels : nullptr);
         const cyil_analysis_v1 input{sizeof(cyil_analysis_v1), 0, &image.image, reference ? &reference->image : nullptr};
         Writer state{{}, {}, options_.max_output_bytes, options_.max_output_items, ctx};
         const cyil_writer_v1 writer{sizeof(cyil_writer_v1), 0, &state, Writer::field, Writer::finding,

@@ -22,6 +22,41 @@ void register_translations();
 
 inline constexpr std::size_t no_selection = std::numeric_limits<std::size_t>::max();
 
+// ---- Shared vocabulary ---------------------------------------------------------------------------
+// Analysis tasks in display order. WorkspaceState::tasks uses the same indices.
+struct TaskInfo {
+    Task task;
+    const char* caption;     // English; translated by task_label.
+    const char* description; // English; translated by task_description.
+};
+inline constexpr std::size_t task_count = 10;
+[[nodiscard]] std::span<const TaskInfo> task_catalog() noexcept;
+[[nodiscard]] std::string task_label(Task);
+[[nodiscard]] std::string task_description(Task);
+[[nodiscard]] std::string status_label(Status);
+[[nodiscard]] cyui::Tone status_tone(Status);
+[[nodiscard]] std::string map_label(std::string_view id);
+[[nodiscard]] std::string analyzer_label(std::string_view id);
+// A short explanation of how to read a result, or an empty string.
+[[nodiscard]] std::string result_guidance(const AnalysisResult&);
+// "2.4 MB" or "2,4 Mo" depending on the CyUI locale.
+[[nodiscard]] std::string format_bytes(std::uint64_t bytes);
+
+struct TaskAvailability {
+    Task task;
+    bool available;
+    std::string reason;
+};
+
+// A checklist of the analysis tasks with descriptions and availability. True when the selection changed.
+bool draw_task_selection(std::array<bool, task_count>& tasks, std::span<const TaskAvailability> availability = {});
+// The checked tasks that are available.
+[[nodiscard]] std::vector<Task> selected_tasks(const std::array<bool, task_count>& tasks,
+                                               std::span<const TaskAvailability> availability = {});
+// The C2PA and AI-detector verdict as a callout, a credential line and one bar per classifier score.
+void draw_origin_summary(const OriginSummary&);
+
+// ---- Viewer ----------------------------------------------------------------------------------------
 enum class ViewMode { original, map, overlay, reference };
 
 struct ImageView {
@@ -68,10 +103,13 @@ public:
     bool annotations_visible = true;
 
     void fit() noexcept { fit_pending_ = true; }
+    void actual_size() noexcept { zoom_target_ = 1.0; }
+    void zoom_by(double factor) noexcept { zoom_factor_ = zoom_factor_ > 0 ? zoom_factor_ * factor : factor; }
 
 private:
     cyui::CanvasState canvas_;
     bool fit_pending_ = true;
+    double zoom_target_ = 0, zoom_factor_ = 0;
     ViewMode previous_mode_ = ViewMode::original;
     std::size_t width_ = 0, height_ = 0;
     std::uint64_t source_revision_ = 0;
@@ -88,16 +126,20 @@ private:
 };
 
 // Call inside an ImGui window. Each viewer needs its own state.
+// While the pointer is over the image: F fits, 1 shows actual pixels, + and - zoom.
 [[nodiscard]] ViewerHit draw_viewer(const char* id, ViewerState&, const ViewerInput&, ImVec2 size = {});
 
+// ---- Report browser --------------------------------------------------------------------------------
 struct ReportState {
     std::size_t result = no_selection;
     std::size_t map = no_selection;
     std::size_t finding = no_selection;
     std::size_t annotation = no_selection;
     cyui::TextFilter filter;
+    cyui::TextFilter field_filter;
     const Report* previous = nullptr;
     std::uint64_t revision = 0;
+    bool focus_findings = false; // Brings the findings tab forward on the next frame.
 };
 
 struct ReportSelection {
@@ -108,22 +150,21 @@ struct ReportSelection {
 };
 
 [[nodiscard]] ReportSelection selected_report_items(const Report*, const ReportState&) noexcept;
-[[nodiscard]] std::string analyzer_label(std::string_view id);
+// Selects a result (and optionally one of its findings) from outside the browser, e.g. a dashboard.
+void select_report_item(ReportState&, const Report&, std::uint64_t revision, std::size_t result,
+                        std::size_t finding = no_selection);
 void draw_report_browser(const char* id, ReportState&, const Report*, std::uint64_t revision = 0, ImVec2 size = {});
 
+// ---- Workspace -------------------------------------------------------------------------------------
 struct WorkspaceState {
     ViewerState viewer;
     ReportState report;
-    std::array<bool, 10> tasks{true, false, true, false, false, false, false, false, false, true};
+    std::array<bool, task_count> tasks{true, false, true, false, false, false, false, false, false, true};
     OriginSummary origin;
     const Report* origin_report = nullptr;
     std::uint64_t origin_revision = 0;
-};
-
-struct TaskAvailability {
-    Task task;
-    bool available;
-    std::string reason;
+    float results_width = 0;   // Resizable side panels. Zero restores the default width.
+    float inspector_width = 0;
 };
 
 struct WorkspaceInput {
@@ -134,6 +175,7 @@ struct WorkspaceInput {
     bool running = false;
     float progress = -1.0f; // Negative means progress is indeterminate.
     std::string_view error;
+    bool show_header = true;  // Title, file name, actions, origin and progress above the panels.
     bool show_actions = true;
     bool actions_enabled = true;
     bool show_settings = false;
@@ -141,6 +183,7 @@ struct WorkspaceInput {
     bool show_origin = true;
     bool show_file_actions = true;
     bool show_result_list = true;
+    std::string_view empty_message; // Shown in the inspector while there is no result. Empty uses the default.
 };
 
 struct WorkspaceActions {

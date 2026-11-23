@@ -47,13 +47,11 @@ void test_previews() {
 void test_widgets() {
     auto& io = ImGui::GetIO();
     io.IniFilename = nullptr;
-    io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
+    // Headless modern texture mode, as in CyUI's tests: atlas textures stay pending without a GPU ID,
+    // so scaled and monospace fonts can be baked on demand like in the desktop renderer.
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures;
     cyui::apply();
     cyui::loadFonts();
-    unsigned char* data = nullptr;
-    int w = 0, h = 0;
-    io.Fonts->GetTexDataAsRGBA32(&data, &w, &h);
-    io.Fonts->SetTexID(ImTextureID(1));
     register_translations();
 
     const Map residual{"noise-residual", 4, 3, {0, 0, 0, 0, 0, 0.3f, 0.6f, 0.7f, 0, 0, 1, 0}};
@@ -150,6 +148,32 @@ void test_widgets() {
     require(tested, "Test covers the area where a uniform stretch would select the last tile.");
 
     frame({570, 420}, [&] { draw_report_browser("##browser", workspace.report, &report, input.report_revision); });
+
+    // Shared vocabulary and task selection.
+    require(task_catalog().size() == task_count, "Task catalog size.");
+    const std::array availability{TaskAvailability{Task::metadata, true, {}}, TaskAvailability{Task::forensic, false, "Missing"}};
+    std::array<bool, task_count> tasks{};
+    tasks[0] = true;
+    tasks[9] = true;
+    const auto chosen = selected_tasks(tasks, availability);
+    require(chosen.size() == 1 && chosen.front() == Task::metadata, "Unavailable tasks are not selected.");
+    frame({600, 600}, [&] { (void)draw_task_selection(tasks, availability); });
+    cyui::setLocale("en");
+    require(format_bytes(512) == "512 B" && format_bytes(2560) == "2.5 KB", "English byte sizes.");
+    cyui::setLocale("fr");
+    require(format_bytes(2560) == "2,5 Ko", "French byte sizes.");
+
+    // A dashboard selects a finding from outside the browser.
+    ReportState selection;
+    select_report_item(selection, report, 9, 0, 0);
+    const auto picked = selected_report_items(&report, selection);
+    require(picked.result == &report.results[0] && picked.finding == &report.results[0].findings[0] &&
+            selection.focus_findings, "External finding selection.");
+    WorkspaceState fresh;
+    input.report_revision = 9;
+    fresh.report = selection;
+    frame({1280, 720}, [&] { (void)draw_workspace("##external", fresh, input); });
+    require(fresh.report.finding == 0 && !fresh.report.focus_findings, "The workspace keeps an external selection.");
 }
 } // namespace
 

@@ -43,6 +43,46 @@ std::string suffix(const Image& image) {
     }
 }
 
+// The ImageMagick coder for an input whose format was identified from its bytes. Script-capable or
+// referencing formats (SVG, MVG, MSL, text) and unidentified content get no coder, so ImageMagick never
+// guesses one and cannot be steered into reading other local files.
+std::string magick_coder(const Image& image) {
+    switch (image.format()) {
+    case ImageFormat::jpeg: return "JPEG";
+    case ImageFormat::png: return "PNG";
+    case ImageFormat::gif: return "GIF";
+    case ImageFormat::bmp: return "BMP";
+    case ImageFormat::tiff: return "TIFF";
+    case ImageFormat::webp: return "WEBP";
+    case ImageFormat::avif: return "AVIF";
+    case ImageFormat::heif: return "HEIC";
+    case ImageFormat::jpeg2000: return "JP2";
+    case ImageFormat::jpegxl: return "JXL";
+    case ImageFormat::openexr: return "EXR";
+    case ImageFormat::hdr: return "HDR";
+    case ImageFormat::psd: return "PSD";
+    case ImageFormat::ico: return "ICO";
+    case ImageFormat::dds: return "DDS";
+    case ImageFormat::pnm: return "PNM";
+    case ImageFormat::tga: return "TGA";
+    case ImageFormat::camera_raw:
+    case ImageFormat::other:
+    case ImageFormat::unknown: {
+        // Camera raw and plain raster coders chosen from the file name; none of them reads other files.
+        constexpr std::array<std::string_view, 30> raster{"dng", "cr2", "cr3", "crw", "nef", "nrw", "arw",
+            "srf", "sr2", "raf", "rw2", "orf", "pef", "srw", "erf", "kdc", "mrw", "3fr", "pcx", "j2k",
+            "fits", "xcf", "icns", "qoi", "mng", "sgi", "dpx", "pic", "xbm", "tga"};
+        auto extension = suffix(image);
+        if (std::ranges::find(raster, extension) == raster.end()) return {};
+        std::ranges::transform(extension, extension.begin(), [](char c) {
+            return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+        });
+        return extension;
+    }
+    default: return {};
+    }
+}
+
 std::filesystem::path snapshot(detail::TempDirectory& scratch, const Image& image) {
     auto path = scratch.path("image." + suffix(image));
     detail::write_file(path, image.bytes());
@@ -311,8 +351,11 @@ public:
     }
 
     std::optional<Pixels> decode(const Image& image, const DecodeOptions& options) const override {
+        const auto coder = magick_coder(image);
+        if (coder.empty()) return std::nullopt;
         detail::TempDirectory scratch;
-        auto source = snapshot(scratch, image);
+        std::filesystem::path source(coder + ":");
+        source += snapshot(scratch, image).native();
         source += "[" + std::to_string(options.frame) + "]";
         const auto max_samples = std::min(options.limits.max_samples, std::size_t{256 * 1024 * 1024});
         const auto max_output = max_samples * 3 + 1024 * 1024;

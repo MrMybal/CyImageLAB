@@ -1,12 +1,15 @@
 #pragma once
 
 #include <cyimagelab/cyimagelab.hpp>
+#include <cyui/Filter.h>
 
 #include <array>
 
 namespace cyimagelab::app {
 
 void register_structure_translations();
+// Translated text for a FileInspection warning.
+[[nodiscard]] std::string structure_warning_text(const std::string&);
 
 class StructureView {
 public:
@@ -20,6 +23,7 @@ private:
     std::array<char, 32> offset_{};
     bool invalid_offset_ = false;
     bool whole_file_ = false;
+    cyui::TextFilter filter_;
 };
 
 } // namespace cyimagelab::app

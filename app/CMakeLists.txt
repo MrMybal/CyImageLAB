@@ -30,7 +30,7 @@ target_link_libraries(cyimagelab_app_services PUBLIC CyImageLab::CyImageLab
 add_library(cyimagelab_app_vision STATIC src/vision_bridge.cpp)
 target_link_libraries(cyimagelab_app_vision PUBLIC cyimagelab_app_services PRIVATE CyImageLab::UI)
 
-add_executable(cyimagelab_app WIN32 src/main.cpp src/desktop.cpp src/settings.cpp src/toolbox.cpp src/structure_view.cpp
+add_executable(cyimagelab_app WIN32 src/main.cpp src/desktop.cpp src/overview.cpp src/settings.cpp src/toolbox.cpp src/structure_view.cpp
     "${CYIMAGELAB_APP_IMGUI_DIR}/backends/imgui_impl_win32.cpp"
     "${CYIMAGELAB_APP_IMGUI_DIR}/backends/imgui_impl_dx11.cpp")
 set_target_properties(cyimagelab_app PROPERTIES OUTPUT_NAME CyImageLab)

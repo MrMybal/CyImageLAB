@@ -39,9 +39,25 @@ const char* model_purpose(LocalModelBackend backend) {
     return "";
 }
 
-void copy_field(std::span<char> buffer, std::string_view value) {
-    if (value.size() >= buffer.size()) return;
+// Returns false when the value does not fit; the field then stays empty and the stored value is kept.
+bool copy_field(std::span<char> buffer, std::string_view value) {
+    if (value.size() >= buffer.size()) return false;
     std::ranges::copy(value, buffer.begin());
+    return true;
+}
+
+// Tolerant readers: a hand-edited configuration with an unexpected type must not close the application.
+std::string text_value(const Json& data, const char* key, std::string fallback = {}) {
+    const auto found = data.find(key);
+    return found != data.end() && found->is_string() ? found->get<std::string>() : fallback;
+}
+
+std::vector<std::string> list_value(const Json& data, const char* key) {
+    std::vector<std::string> result;
+    const auto found = data.find(key);
+    if (found == data.end() || !found->is_array()) return result;
+    for (const auto& item : *found) if (item.is_string()) result.push_back(item.get<std::string>());
+    return result;
 }
 } // namespace
 
@@ -90,7 +106,7 @@ Settings::Settings(const AppConfig& config) : original_(config),
            PathEntry{"exiftool", "ExifTool"}, PathEntry{"imagemagick", "ImageMagick"},
            PathEntry{"ocr_languages", "OCR languages"}, PathEntry{"glslang", "glslang (GPU)"},
            PathEntry{"shader_language", "Shader language"}} {
-    for (auto& entry : paths_) copy_field(entry.value, config.data.value(entry.key, std::string()));
+    for (auto& entry : paths_) entry.overflow = !copy_field(entry.value, text_value(config.data, entry.key));
     const auto discover = [&](std::size_t index, const char* executable) {
         try { paths_[index].discovered = path_utf8(tool_path(config, paths_[index].key, executable)); }
         catch (const std::exception&) {}
@@ -103,13 +119,13 @@ Settings::Settings(const AppConfig& config) : original_(config),
     paths_[1].discovered = path_utf8(cache_directory(config));
     paths_[6].discovered = "eng";
     paths_[8].discovered = "glsl";
-    copy_field(device_, config.data.value("device", std::string("cpu")));
-    const auto selected = config.data.value("model_profiles", std::vector<std::string>{});
+    device_overflow_ = !copy_field(device_, text_value(config.data, "device", "cpu"));
+    const auto selected = list_value(config.data, "model_profiles");
     try {
         for (auto profile : model_profiles(config)) {
             const auto present = model_files_present(config, profile);
             const bool active = profile.backend == LocalModelBackend::sam2
-                ? config.data.value("sam_refiner", std::string()) == profile.id
+                ? text_value(config.data, "sam_refiner") == profile.id
                 : config.data.contains("model_profiles")
                 ? std::ranges::find(selected, profile.id) != selected.end()
                 : present && (profile.backend == LocalModelBackend::dda || profile.backend == LocalModelBackend::univfd
@@ -123,9 +139,10 @@ AppConfig Settings::edited_config() const {
     auto result = original_;
     for (const auto& entry : paths_) {
         if (entry.value.front()) result.data[entry.key] = std::string(entry.value.data());
-        else result.data.erase(entry.key);
+        else if (!entry.overflow) result.data.erase(entry.key);
     }
-    result.data["device"] = device_.front() ? std::string(device_.data()) : "cpu";
+    if (device_.front()) result.data["device"] = std::string(device_.data());
+    else if (!device_overflow_) result.data["device"] = "cpu";
     if (!profiles_.empty()) {
         std::vector<std::string> enabled;
         for (const auto& profile : profiles_) {
@@ -135,7 +152,7 @@ AppConfig Settings::edited_config() const {
         for (const auto& profile : profiles_) {
             if (profile.model.backend != LocalModelBackend::sam2) continue;
             if (profile.active) result.data["sam_refiner"] = profile.model.id;
-            else if (original_.data.value("sam_refiner", std::string()) == profile.model.id) result.data.erase("sam_refiner");
+            else if (text_value(original_.data, "sam_refiner") == profile.model.id) result.data.erase("sam_refiner");
         }
     }
     return result;

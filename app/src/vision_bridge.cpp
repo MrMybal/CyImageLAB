@@ -3,6 +3,10 @@
 #include <cyimagelab/tools.hpp>
 #include <cyimagelab/ui/workspace.hpp>
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 namespace cyimagelab::app {
 namespace {
 
@@ -56,9 +60,22 @@ AnalysisResult describe_image(const AppConfig& config, const Pixels& pixels, con
     const auto& vision = reply.at("vision");
     result.vision = ImageDescription{pixels.width, pixels.height, pixels.frame, vision.at("caption"), {}};
     for (const auto& item : vision.at("annotations")) {
+        // Boxes come from a remote model: keep only finite boxes and clip them to the frame.
         const auto& bounds = item.at("region");
-        result.vision->annotations.push_back({item.at("label"),
-            Region{bounds.at("x"), bounds.at("y"), bounds.at("width"), bounds.at("height")}, {}, {}, {}, {}});
+        const auto number = [&](const char* key) {
+            const auto& value = bounds.at(key);
+            return value.is_number() ? value.get<double>() : std::numeric_limits<double>::quiet_NaN();
+        };
+        const auto x0 = std::clamp(number("x"), 0.0, static_cast<double>(pixels.width));
+        const auto y0 = std::clamp(number("y"), 0.0, static_cast<double>(pixels.height));
+        const auto x1 = std::clamp(number("x") + number("width"), 0.0, static_cast<double>(pixels.width));
+        const auto y1 = std::clamp(number("y") + number("height"), 0.0, static_cast<double>(pixels.height));
+        if (!std::isfinite(x0) || !std::isfinite(y0) || !std::isfinite(x1) || !std::isfinite(y1) || x1 - x0 < 1 || y1 - y0 < 1)
+            continue;
+        const auto x = static_cast<std::size_t>(x0), y = static_cast<std::size_t>(y0);
+        const auto label = item.at("label").is_string() ? item.at("label").get<std::string>() : std::string{};
+        result.vision->annotations.push_back({label,
+            Region{x, y, static_cast<std::size_t>(x1) - x, static_cast<std::size_t>(y1) - y}, {}, {}, {}, {}});
     }
     return result;
 }

@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cwctype>
 #include <limits>
 #include <utility>
 
@@ -121,6 +122,14 @@ ProcessResult run_process(const ProcessRequest& request, const std::function<boo
         request.timeout <= std::chrono::milliseconds::zero() ||
         request.timeout > std::chrono::hours(24)) {
         throw Error(ErrorCode::invalid_argument, "An absolute executable path and a valid process timeout are required.");
+    }
+    {
+        // Batch files run through cmd.exe, whose parsing the argument quoting below does not cover.
+        auto extension = request.executable.extension().wstring();
+        for (auto& c : extension) c = static_cast<wchar_t>(std::towlower(c));
+        if (extension == L".bat" || extension == L".cmd") {
+            throw Error(ErrorCode::invalid_argument, "Configure the tool's executable, not a batch script.");
+        }
     }
 
     detail::TempDirectory scratch;
