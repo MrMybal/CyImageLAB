@@ -7,7 +7,7 @@
   "description": "Analyser les images locales et produire des rapports forensiques.",
   "vendor": "Cyberalien",
   "author": "Cyberalien",
-  "version": "0.5.0",
+  "version": "0.1.0",
   "executable": "CyImageLabMCP.exe",
   "categories": ["image", "forensics"],
   "capabilities": ["jobs", "multi-client", "cancellation"],

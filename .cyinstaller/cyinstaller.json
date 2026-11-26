@@ -1,0 +1,35 @@
+{
+  "$schema": "https://raw.githubusercontent.com/MrMybal/CyInstaller/main/schema/cyinstaller.schema.json",
+  "schema_version": 1,
+  "app": {
+    "id": "mrmybal.cyimagelab",
+    "name": "CyImageLab",
+    "publisher": "CyberAlien",
+    "description": {
+      "en": "Image forensics and investigation workspace",
+      "fr": "Atelier d’investigation et d’analyse forensique d’images"
+    }
+  },
+  "source": { "github": "MrMybal/CyImageLAB" },
+  "platforms": {
+    "windows": { "archs": ["x64"], "main_executable": "bin/CyImageLab.exe" }
+  },
+  "install": { "scopes": ["user"], "default_scope": "user" },
+  "paths": { "config": "{localappdata}/CyImageLab" },
+  "files": { "mutable": ["bin/CyImageLab-data/config.json"] },
+  "integration": {
+    "shortcuts": [
+      { "location": "start_menu", "name": "{app.name}", "target": "{install_dir}/bin/CyImageLab.exe" }
+    ]
+  },
+  "update": {
+    "channels": ["stable"],
+    "default_channel": "stable",
+    "check_interval_hours": 0,
+    "confirm_startup": true,
+    "confirm_attempts": 2
+  },
+  "signing": {
+    "publisher_key": "ed25519:EMPYcPbsh7Gf3mK7WZTF21v9AO4PMxVCJSWmb2BRgds="
+  }
+}

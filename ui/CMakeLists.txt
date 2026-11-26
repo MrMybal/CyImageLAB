@@ -4,7 +4,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
 endif()
 
 if(NOT TARGET CyImageLab::CyImageLab)
-    find_package(CyImageLab 0.5.0 CONFIG REQUIRED)
+    find_package(CyImageLab 0.1.0 CONFIG REQUIRED)
 endif()
 
 set(CYIMAGELAB_CYUI_SOURCE_DIR "" CACHE PATH "CyUI source checkout if the host has not configured CyUI")

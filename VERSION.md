@@ -1,6 +1,6 @@
-# CyImageLab 0.5.0
+# CyImageLab 0.1.0
 
-Development snapshot of the C++20 engine, embeddable CyUI panels and Windows x64 workbench.
+First release of the C++20 engine, embeddable CyUI panels and Windows x64 workbench.
 
 ## Included
 

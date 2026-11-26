@@ -45,6 +45,16 @@ void register_translations() {
         {"app.AI vision", "Vision IA"}, {"app.View", "Affichage"}, {"app.Language", "Langue"},
         {"app.Theme", "Thème"}, {"app.Settings", "Paramètres"}, {"app.Configuration", "Configuration"},
         {"app.Help", "Aide"}, {"app.User manual", "Manuel utilisateur"},
+        {"app.Check for updates", "Rechercher des mises à jour"},
+        {"app.Checking for updates", "Recherche de mises à jour"},
+        {"app.CyImageLab is up to date", "CyImageLab est à jour"},
+        {"app.You previously skipped the available update.", "Vous avez déjà choisi d’ignorer la mise à jour disponible."},
+        {"app.Updated CyImageLab from version", "CyImageLab a été mis à jour depuis la version"},
+        {"app.CyInstaller could not complete the operation.", "CyInstaller n’a pas pu terminer l’opération."},
+        {"app.Run the CyImageLab installer to repair this installation if the problem persists.", "Relancez l’installateur CyImageLab pour réparer cette installation si le problème persiste."},
+        {"app.The update check could not reach the distribution feed.", "La recherche de mises à jour n’a pas pu accéder au dépôt de distribution."},
+        {"app.Wait for the current operation to finish, then close CyImageLab.", "Attendez la fin de l’opération en cours, puis fermez CyImageLab."},
+        {"app.Save the investigation before closing CyImageLab?", "Enregistrer l’enquête avant de fermer CyImageLab ?"},
         {"app.Could not open the user manual.", "Impossible d’ouvrir le manuel utilisateur."},
         {"app.Provider", "Fournisseur"}, {"app.Endpoint", "Adresse du service"}, {"app.Model", "Modèle"},
         {"app.Model ID", "Identifiant du modèle"}, {"app.Credential", "Variable de clé API"},
@@ -340,6 +350,9 @@ struct Desktop::Impl {
     ID3D11Device* device;
     AppConfig configuration;
     WorkspaceEngine runtime;
+    Installer& installer;
+    std::optional<Installer::Reply> startup_reply;
+    std::string updated_from;
     std::optional<Settings> settings;
     std::string settings_feedback;
     ui::WorkspaceState workspace;
@@ -389,8 +402,10 @@ struct Desktop::Impl {
     bool want_html = false, want_case_open = false, want_case_save = false, want_case_save_as = false, want_case_new = false;
     bool want_png = false, want_shader_open = false, want_shader_save = false;
 
-    Impl(HWND handle, ID3D11Device* renderer, const AppConfig& config)
-        : window(handle), device(renderer), configuration(config), runtime(config) {
+    Impl(HWND handle, ID3D11Device* renderer, const AppConfig& config, Installer& installed,
+         std::optional<Installer::Reply> startup, std::string previous_version)
+        : window(handle), device(renderer), configuration(config), runtime(config), installer(installed),
+          startup_reply(std::move(startup)), updated_from(std::move(previous_version)) {
         register_translations();
         register_settings_translations();
         register_toolbox_translations();
@@ -617,6 +632,78 @@ struct Desktop::Impl {
             save_case(case_file, case_file.file);
             cyui::notify(tr("Investigation saved").c_str(), cyui::Tone::success);
         }
+    }
+
+    void installer_error(const char* heading, const std::string& detail, bool repair = false) {
+        error = tr(heading);
+        if (!detail.empty()) error += " " + detail;
+        if (repair) error += " " + tr("Run the CyImageLab installer to repair this installation if the problem persists.");
+    }
+
+    void poll_installer() {
+        const auto reply = startup_reply ? std::exchange(startup_reply, std::nullopt) : installer.poll();
+        if (!reply) return;
+        using Operation = Installer::Operation;
+        switch (reply->operation) {
+        case Operation::startup:
+            if (reply->code == 0) {
+                installer.start(Operation::confirm);
+            } else {
+                installer_error("CyInstaller could not complete the operation.", reply->message, true);
+            }
+            break;
+        case Operation::confirm:
+            if (reply->code != 0) {
+                installer_error("CyInstaller could not complete the operation.", reply->message, true);
+                break;
+            }
+            if (!updated_from.empty()) {
+                const auto text = tr("Updated CyImageLab from version") + " " + updated_from;
+                updated_from.clear();
+                cyui::notify(text.c_str(), cyui::Tone::success);
+            }
+            installer.start(Operation::automatic_check);
+            break;
+        case Operation::automatic_check:
+        case Operation::manual_check:
+            if (reply->code == 100 || reply->code == 102) {
+                std::string failure;
+                if (!installer.show_window(false, failure))
+                    installer_error("CyInstaller could not complete the operation.", failure, true);
+            } else if (reply->operation == Operation::manual_check) {
+                if (reply->code == 0 && reply->status == "up_to_date" && !reply->offline)
+                    cyui::notify(tr("CyImageLab is up to date").c_str(), cyui::Tone::success);
+                else if (reply->code == 0 && reply->skipped)
+                    cyui::notify(tr("You previously skipped the available update.").c_str());
+                else
+                    installer_error("The update check could not reach the distribution feed.",
+                                    reply->offline ? std::string{} : reply->message);
+            }
+            break;
+        }
+    }
+
+    bool prepare_close() {
+        if (!installer.managed()) return true;
+        poll();
+        if (busy()) {
+            cyui::notify(tr("Wait for the current operation to finish, then close CyImageLab.").c_str(), cyui::Tone::warning);
+            return false;
+        }
+        try {
+            if (case_file.file.empty() && (case_at_risk() || !case_file.title.empty() || !case_file.examiner.empty())) {
+                const auto question = utf8_path(tr("Save the investigation before closing CyImageLab?")).wstring();
+                const auto answer = MessageBoxW(window, question.c_str(), L"CyImageLab", MB_YESNOCANCEL | MB_ICONQUESTION);
+                if (answer == IDYES) save_case_as();
+                if (answer != IDNO && case_file.file.empty()) return false;
+            } else if (!case_file.file.empty() && case_file.unsaved) {
+                save_current_case();
+            }
+        } catch (const std::exception& failure) {
+            error = failure.what();
+            return false;
+        }
+        return true;
     }
 
     [[nodiscard]] std::shared_ptr<const Report> shown_tool_report() const {
@@ -911,6 +998,11 @@ struct Desktop::Impl {
         }
         if (ImGui::BeginMenu(label("Help").c_str())) {
             if (ImGui::MenuItem(label("User manual").c_str(), "F1")) open_manual();
+            if (installer.managed() && ImGui::MenuItem(label("Check for updates").c_str(), nullptr,
+                                                      false, installer.ready() && !startup_reply)) {
+                installer.start(Installer::Operation::manual_check);
+                cyui::notify(tr("Checking for updates").c_str());
+            }
             if (ImGui::MenuItem(label("Keyboard shortcuts").c_str())) show_shortcuts = true;
             if (ImGui::MenuItem(label("Setup assistant...").c_str())) {
                 try {
@@ -1497,7 +1589,7 @@ struct Desktop::Impl {
             cyui::space(6);
             if (cyui::beginProperties("##about", 110)) {
                 cyui::property(tr("Version").c_str());
-                ImGui::TextUnformatted("0.5.0");
+                ImGui::TextUnformatted("0.1.0");
                 cyui::property(tr("License").c_str());
                 ImGui::TextUnformatted("MIT");
                 cyui::endProperties();
@@ -1584,10 +1676,13 @@ struct Desktop::Impl {
     }
 };
 
-Desktop::Desktop(HWND window, ID3D11Device* device, const AppConfig& config)
-    : impl_(std::make_unique<Impl>(window, device, config)) {}
+Desktop::Desktop(HWND window, ID3D11Device* device, const AppConfig& config, Installer& installer,
+                 std::optional<Installer::Reply> startup, std::string updated_from)
+    : impl_(std::make_unique<Impl>(window, device, config, installer, std::move(startup), std::move(updated_from))) {}
 Desktop::~Desktop() = default;
 void Desktop::open(const fs::path& path) { impl_->open(path); }
 void Desktop::draw() { impl_->draw(); }
+void Desktop::poll_installer() { impl_->poll_installer(); }
+bool Desktop::prepare_close() { return impl_->prepare_close(); }
 
 } // namespace cyimagelab::app

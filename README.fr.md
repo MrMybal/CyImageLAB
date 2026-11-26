@@ -8,7 +8,7 @@
     <td width="400" align="center" valign="middle"><strong>Analyse forensique d’images</strong></td>
     <td width="300" align="right" valign="top">
       <p><sub>Licence de l’application et de la bibliothèque</sub><br><a href="LICENSE"><strong>MIT</strong></a></p>
-      <p><sub>Version source</sub><br><a href="VERSION.fr.md"><strong>0.5.0</strong></a><br>Version de développement</p>
+      <p><sub>Version source</sub><br><a href="VERSION.fr.md"><strong>0.1.0</strong></a><br>Première version</p>
       <p><sub>Application de bureau</sub><br>Windows x64</p>
     </td>
   </tr>

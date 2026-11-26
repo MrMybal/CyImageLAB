@@ -8,7 +8,7 @@
     <td width="400" align="center" valign="middle"><strong>Image forensics</strong></td>
     <td width="300" align="right" valign="top">
       <p><sub>Application and library license</sub><br><a href="LICENSE"><strong>MIT</strong></a></p>
-      <p><sub>Source version</sub><br><a href="VERSION.md"><strong>0.5.0</strong></a><br>Development snapshot</p>
+      <p><sub>Source version</sub><br><a href="VERSION.md"><strong>0.1.0</strong></a><br>First release</p>
       <p><sub>Desktop target</sub><br>Windows x64</p>
     </td>
   </tr>
@@ -50,6 +50,7 @@ target_link_libraries(my_app PRIVATE CyImageLab::CyImageLab)
 ```
 
 - [Build the Windows workbench and configure MCP](app/README.md)
+- [Install or package the Windows workbench with CyInstaller](app/README.md#installation-windows-avec-cyinstaller)
 - [Embed the CyUI panels](ui/README.md)
 - [Detailed library reference in French](LIBRARY.fr.md)
 

@@ -75,11 +75,31 @@ Avec `--stdio IMAGE [REFERENCE]`, l’opérateur fixe les fichiers au démarrage
 
 Le contrat CyToolsCore couvre l’analyse par tâches et la description externe du dialogue Vision IA. Les outils manuels et les exports de plages binaires restent accessibles dans CyUI et via le moteur C++20. Le catalogue et les poids locaux restent gérés par le mécanisme existant de CyImageLab.
 
-## Mise à jour du paquet Windows
+## Installation Windows avec CyInstaller
 
-Extraire le ZIP dans un nouveau dossier et démarrer `bin/CyImageLab.exe`. Les licences sont fournies dans `LICENCES`, dans les notices produit et dans les métadonnées des dépendances Python. Pour reprendre une installation portable, transférer son `bin/CyImageLab-data/config.json` si ses chemins sont encore valides. Pour revenir à la version précédente, relancer son exécutable depuis son dossier d’origine.
+Lancer `CyImageLab-<version>-win-x64-setup.exe`. L’installation se fait pour l’utilisateur courant et ajoute un raccourci **CyImageLab** au menu Démarrer. Choisir un dossier dédié, par défaut `%LOCALAPPDATA%/Programs/CyImageLab`.
 
-Le paquet compilé avec Visual Studio contient les DLL redistribuables Microsoft Visual C++ à côté du Python privé. Elles servent à charger le transport natif du wheel CyToolsCore.
+Les réglages et modèles du profil Windows sont repris automatiquement, y compris lorsque l’ancienne version portable utilisait ce profil. Si elle utilisait un fichier `bin/CyImageLab-data/config.json` ou l’argument `--config`, conserver ce fichier. Pour migrer ses réglages vers le profil Windows, vérifier ses chemins relatifs et sauvegarder le fichier de profil existant avant de le remplacer. Les fichiers d’enquête `.cycase` restent à l’emplacement choisi à leur enregistrement.
+
+Dans une installation gérée, **Aide → Rechercher des mises à jour** lance une vérification. CyInstaller présente les notes et propose l’installation. CyImageLab demande d’enregistrer l’enquête avant de se fermer et confirme le bon démarrage de la version relancée. CyInstaller peut restaurer la version précédente après plusieurs démarrages sans confirmation.
+
+Le dépôt de distribution actuel est privé. Les mises à jour sont distribuées sous forme de nouveaux installateurs hors ligne signés, à lancer sur l’installation existante. La recherche en ligne réclame des fichiers de release publics et les vérifications automatiques sont désactivées pour ce paquet.
+
+Pour utiliser le ZIP portable, l’extraire dans un nouveau dossier et démarrer `bin/CyImageLab.exe`. Les licences figurent dans `LICENCES`, dans les notices du produit et dans les métadonnées des dépendances Python. Le paquet Visual Studio contient les DLL redistribuables Microsoft Visual C++ utilisées par le transport natif de CyToolsCore.
+
+### Produire un installateur signé
+
+Utiliser CyInstaller 0.1.0 et son interface Windows dans le même dossier. La clé privée associée à la clé publique du [manifeste](../.cyinstaller/cyinstaller.json) reste hors du dépôt. Pour une mise à jour, conserver la même clé et ajouter l’option `--previous` avec le fichier `update.json` de la dernière version distribuée. Mettre à jour [le journal des versions](../CHANGELOG.md) et utiliser un répertoire de staging vide.
+
+~~~powershell
+$cyinstall = 'D:/_Project/CyInstaller/build/bin/Release/cyinstall.exe'
+$signingKey = Join-Path $env:LOCALAPPDATA 'CyInstallerSigning/CyImageLab/publisher.key'
+cmake --install out/desktop --prefix out/cyinstaller-stage-0.1.0 --component CyImageLabApp
+& $cyinstall manifest validate .cyinstaller/cyinstaller.json
+& $cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md `
+  --app-dir out/cyinstaller-stage-0.1.0 --version 0.1.0 --out out/cyinstaller/v0.1.0 `
+  --key $signingKey --no-websetup
+~~~
 
 ## Paramètres et modèles locaux
 

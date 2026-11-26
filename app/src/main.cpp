@@ -9,6 +9,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <utility>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
@@ -23,6 +24,7 @@ struct WindowEvents {
     UINT width = 0, height = 0;
     float dpi = 0;
     fs::path dropped;
+    bool close_requested = false;
 };
 
 LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wparam, LPARAM lparam) {
@@ -69,6 +71,12 @@ LRESULT CALLBACK window_proc(HWND window, UINT msg, WPARAM wparam, LPARAM lparam
     }
     case WM_SYSCOMMAND:
         if ((wparam & 0xfff0) == SC_KEYMENU) return 0;
+        break;
+    case WM_CLOSE:
+        if (events) {
+            events->close_requested = true;
+            return 0;
+        }
         break;
     case WM_DESTROY:
         PostQuitMessage(0);
@@ -192,13 +200,14 @@ public:
     }
 };
 
-int run(HINSTANCE instance, int show, const app::AppConfig& config, const fs::path& source) {
+int run(HINSTANCE instance, int show, const app::AppConfig& config, const fs::path& source, app::Installer& installer,
+        std::optional<app::Installer::Reply> startup, std::string updated_from) {
     ImGui_ImplWin32_EnableDpiAwareness();
     WindowEvents events;
     const Window window(instance, events);
     Renderer renderer(window.handle);
     const UiContext ui(window.handle, renderer);
-    app::Desktop desktop(window.handle, renderer.device.Get(), config);
+    app::Desktop desktop(window.handle, renderer.device.Get(), config, installer, std::move(startup), std::move(updated_from));
     if (!source.empty()) desktop.open(source);
     ShowWindow(window.handle, show);
     UpdateWindow(window.handle);
@@ -210,12 +219,14 @@ int run(HINSTANCE instance, int show, const app::AppConfig& config, const fs::pa
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        if (std::exchange(events.close_requested, false) && desktop.prepare_close()) return 0;
         if (!events.dropped.empty()) {
             desktop.open(events.dropped);
             events.dropped.clear();
         }
         if (IsIconic(window.handle)) {
-            WaitMessage();
+            desktop.poll_installer();
+            MsgWaitForMultipleObjectsEx(0, nullptr, 250, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             continue;
         }
         if (events.width && events.height) {
@@ -233,6 +244,7 @@ int run(HINSTANCE instance, int show, const app::AppConfig& config, const fs::pa
         cyui::renderNotifications();
         ImGui::Render();
         renderer.draw();
+        desktop.poll_installer();
     }
 }
 } // namespace
@@ -243,14 +255,20 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         const auto release = [](wchar_t** value) { LocalFree(value); };
         const std::unique_ptr<wchar_t*, decltype(release)> argv(CommandLineToArgvW(GetCommandLineW(), &argc), release);
         fs::path config, source;
+        std::string updated_from;
         if (!argv) throw std::runtime_error("Could not read the command line.");
         for (int i = 1; i < argc; ++i) {
             const auto argument = std::wstring_view(argv.get()[i]);
             if (argument == L"--config" && i + 1 < argc) config = argv.get()[++i];
+            else if (argument == L"--cy-updated-from" && i + 1 < argc)
+                updated_from = app::path_utf8(fs::path(argv.get()[++i]));
             else if (!argument.starts_with(L"--") && source.empty()) source = argument;
-            else throw std::runtime_error("Usage: CyImageLab [--config FILE] [IMAGE]");
+            else throw std::runtime_error("Usage: CyImageLab [--config FILE] [--cy-updated-from VERSION] [IMAGE]");
         }
-        return run(instance, show, app::load_config(config), source);
+        app::Installer installer;
+        auto startup = installer.startup();
+        if (startup && startup->code == 103 && installer.show_window(true, startup->message)) return 0;
+        return run(instance, show, app::load_config(config), source, installer, std::move(startup), std::move(updated_from));
     } catch (const std::exception& error) {
         const std::string_view utf8 = error.what();
         try {

@@ -1,6 +1,6 @@
-# CyImageLab 0.5.0
+# CyImageLab 0.1.0
 
-Version de développement du moteur C++20, des panneaux CyUI intégrables et de l’atelier Windows x64.
+Première version du moteur C++20, des panneaux CyUI intégrables et de l’atelier Windows x64.
 
 ## Contenu
 
