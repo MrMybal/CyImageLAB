@@ -1,4 +1,4 @@
-"""Build CyToolsCore's pinned Windows wheel with the native vision API."""
+"""Build CyToolsCore's pinned platform wheel with the native vision API."""
 
 import argparse
 import os
@@ -25,7 +25,9 @@ def main():
     if not source.is_dir() or not sdk.is_dir():
         parser.error('The CyToolsCore checkout and its native SDK checkout must be available locally.')
     output.mkdir(parents=True, exist_ok=True)
-    scratch = Path(mkdtemp(prefix='cytoolscore-vision-build-', dir=output.parent))
+    # Keep the extracted project outside any enclosing Git worktree. Otherwise
+    # git apply can silently skip paths relative to that enclosing repository.
+    scratch = Path(mkdtemp(prefix='cytoolscore-vision-build-'))
     archive = scratch / 'source.zip'
     core = scratch / 'source'
     git = ['git', '-c', f'safe.directory={source.as_posix()}', '-C', str(source)]
@@ -37,6 +39,8 @@ def main():
         bundle.extractall(core)
     patch = PATCH.read_bytes().replace(b'\r\n', b'\n')
     subprocess.run(['git', 'apply', '--ignore-space-change', '-'], input=patch, cwd=core, check=True)
+    if 'version = "0.14.1+vision.1"' not in (core / 'pyproject.toml').read_text(encoding='utf-8'):
+        raise RuntimeError('The CyToolsCore vision patch was not applied.')
     env = {**os.environ, 'PYTHONUTF8': '1'}
     env.setdefault('CMAKE_GENERATOR', 'Ninja')
     subprocess.run([sys.executable, '-B', str(core / 'scripts/build_native.py'), '--cymcp-source', str(sdk),

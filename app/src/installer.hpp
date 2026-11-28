@@ -6,7 +6,9 @@
 #include <optional>
 #include <string>
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 namespace cyimagelab::app {
 
@@ -35,7 +37,11 @@ private:
     bool automatic_checks_ = false;
     std::atomic_bool cancelled_ = false;
     std::future<Reply> pending_;
+#ifdef _WIN32
     HANDLE window_process_ = nullptr;
+#else
+    int window_process_ = 0;
+#endif
 };
 
 } // namespace cyimagelab::app

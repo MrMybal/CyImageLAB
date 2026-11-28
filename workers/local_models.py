@@ -9,7 +9,6 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
-import time
 from types import SimpleNamespace
 import zipfile
 
@@ -18,31 +17,24 @@ os.environ["TRANSFORMERS_OFFLINE"] = "1"
 os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 
 
-STALE_SNAPSHOT_SECONDS = 24 * 3600
-
-
-def remove_stale_snapshots(parent):
-    """Remove snapshots left behind when a previous worker was terminated (timeout or cancellation)."""
-    now = time.time()
-    for entry in parent.glob("cyimagelab-model-*"):
-        try:
-            if entry.is_dir() and not entry.is_symlink() and now - entry.stat().st_mtime > STALE_SNAPSHOT_SECONDS:
-                shutil.rmtree(entry, ignore_errors=True)
-        except OSError:
-            pass
-
-
 @contextlib.contextmanager
-def snapshot(artifacts):
+def snapshot(artifacts, scratch):
     sources = [Path(item["path"]) for item in artifacts]
-    parent = Path(os.path.commonpath([str(path.parent) for path in sources]))
-    remove_stale_snapshots(parent)
-    with tempfile.TemporaryDirectory(prefix="cyimagelab-model-", dir=parent) as temporary:
+    if not sources:
+        raise ValueError("Missing model files")
+    for item, source in zip(artifacts, sources, strict=True):
+        name = item["file"]
+        if name != source.name or name in (".", "..") or "/" in name or "\\" in name:
+            raise ValueError("Invalid model file name")
+    if all(source.parent == sources[0].parent for source in sources):
+        yield sources[0].parent
+        return
+    # The legacy cache stores each file in its own directory. The C++ caller owns
+    # the request scratch space and removes it even if it terminates this worker.
+    with tempfile.TemporaryDirectory(prefix="cyimagelab-model-", dir=scratch) as temporary:
         local = Path(temporary)
         for item, source in zip(artifacts, sources, strict=True):
             name = item["file"]
-            if name != source.name or name in (".", "..") or "/" in name or "\\" in name:
-                raise ValueError("Invalid model file name")
             destination = local / name
             try:
                 os.link(source, destination)
@@ -201,7 +193,8 @@ def univfd(image, path, request, device):
 
     config = json.loads((path / "preprocessor_config.json").read_text(encoding="utf-8"))
     model = CLIPVisionModelWithProjection.from_pretrained(path, local_files_only=True).eval().to(device)
-    weights = torch.load(path / "fc_weights.pth", map_location=device, weights_only=True)
+    head = next(item for item in request["artifacts"] if item["file"] == "fc_weights.pth")
+    weights = torch.load(Path(head["path"]), map_location=device, weights_only=True)
     # The UnivFD evaluation pipeline resizes the short edge to 256, then center-crops to 224.
     short = min(image.size)
     resized = image.resize((256 * image.width // short, 256 * image.height // short), Image.Resampling.BILINEAR)
@@ -368,7 +361,8 @@ def main():
     import torch
     from PIL import Image
 
-    request = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    request_file = Path(sys.argv[1])
+    request = json.loads(request_file.read_text(encoding="utf-8"))
     if request["schema_version"] != 1:
         raise ValueError("Unknown model request schema")
     device = torch.device(request["device"])
@@ -388,7 +382,10 @@ def main():
         image = loaded.convert("RGB")
     if image.size != (request["width"], request["height"]):
         raise ValueError("Input raster dimensions do not match the request")
-    with snapshot(request["artifacts"]) as path, torch.inference_mode():
+    artifacts = request["artifacts"]
+    if request["backend"] == "univfd":
+        artifacts = [item for item in artifacts if item["file"] != "fc_weights.pth"]
+    with snapshot(artifacts, request_file.parent) as path, torch.inference_mode():
         backend = run_region_model if regional else BACKENDS[request["backend"]]
         result = backend(image, path, request, device)
     if isinstance(result, dict):

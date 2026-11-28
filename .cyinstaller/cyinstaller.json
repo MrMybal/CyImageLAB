@@ -7,29 +7,109 @@
     "publisher": "CyberAlien",
     "description": {
       "en": "Image forensics and investigation workspace",
-      "fr": "Atelier d’investigation et d’analyse forensique d’images"
+      "fr": "Atelier d\u00e2\u20ac\u2122investigation et d\u00e2\u20ac\u2122analyse forensique d\u00e2\u20ac\u2122images"
     }
   },
-  "source": { "github": "MrMybal/CyImageLAB" },
-  "platforms": {
-    "windows": { "archs": ["x64"], "main_executable": "bin/CyImageLab.exe" }
+  "source": {
+    "github": "MrMybal/CyImageLAB"
   },
-  "install": { "scopes": ["user"], "default_scope": "user" },
-  "paths": { "config": "{localappdata}/CyImageLab" },
-  "files": { "mutable": ["bin/CyImageLab-data/config.json"] },
-  "integration": {
-    "shortcuts": [
-      { "location": "start_menu", "name": "{app.name}", "target": "{install_dir}/bin/CyImageLab.exe" }
+  "platforms": {
+    "windows": {
+      "archs": [
+        "x64"
+      ],
+      "main_executable": "bin/CyImageLab.exe"
+    },
+    "linux": {
+      "archs": [
+        "x64"
+      ],
+      "min_os": "glibc 2.39",
+      "main_executable": "bin/CyImageLab"
+    }
+  },
+  "install": {
+    "scopes": [
+      "user"
+    ],
+    "default_scope": "user"
+  },
+  "paths": {
+    "config": "{localappdata}/CyImageLab",
+    "extra": [
+      {
+        "path": "{appdata}/CyImageLab",
+        "category": "config"
+      }
     ]
   },
+  "files": {
+    "mutable": [
+      "bin/CyImageLab-data/config.json"
+    ]
+  },
+  "portable": {
+    "windows": true,
+    "linux": true,
+    "config": "UserData/config",
+    "data": "UserData/data",
+    "cache": "UserData/cache",
+    "logs": "UserData/logs"
+  },
+  "integration": {
+    "shortcuts": [
+      {
+        "location": "start_menu",
+        "name": "{app.name}",
+        "target": "{install_dir}/bin/CyImageLab.exe",
+        "when": {
+          "option": "host_os",
+          "equals": "win"
+        }
+      },
+      {
+        "location": "start_menu",
+        "name": "{app.name}",
+        "target": "{install_dir}/bin/CyImageLab",
+        "when": {
+          "option": "host_os",
+          "equals": "linux"
+        }
+      }
+    ]
+  },
+  "options": [
+    {
+      "id": "host_os",
+      "type": "string",
+      "default": "{os}",
+      "modifiable": false,
+      "when": {
+        "option": "host_os",
+        "equals": "hidden"
+      }
+    }
+  ],
   "update": {
-    "channels": ["stable"],
+    "channels": [
+      "stable"
+    ],
     "default_channel": "stable",
     "check_interval_hours": 0,
     "confirm_startup": true,
     "confirm_attempts": 2
   },
   "signing": {
-    "publisher_key": "ed25519:EMPYcPbsh7Gf3mK7WZTF21v9AO4PMxVCJSWmb2BRgds="
+    "mode": "github"
+  },
+  "linux_packages": {
+    "run": true,
+    "deb": {
+      "enabled": true,
+      "package": "cyimagelab",
+      "maintainer": "Cyberalien",
+      "section": "graphics",
+      "depends": "libsdl2-2.0-0, libgl1, libopengl0, libvulkan1, zenity, libcurl4t64, libssl3t64, libffi8, libsqlite3-0, libexpat1, zlib1g, libbz2-1.0, liblzma5, libuuid1, libstdc++6"
+    }
   }
 }

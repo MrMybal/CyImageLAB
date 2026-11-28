@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
-project(CyImageLab VERSION 0.1.0 LANGUAGES CXX)
+project(CyImageLab VERSION 0.2.1 LANGUAGES CXX)
+
+configure_file(cmake/version.hpp.in "${CMAKE_CURRENT_BINARY_DIR}/include/cyimagelab/version.hpp" @ONLY)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -61,6 +63,7 @@ target_compile_features(cyimagelab PUBLIC cxx_std_20)
 target_include_directories(cyimagelab
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 target_include_directories(cyimagelab SYSTEM PRIVATE third_party/stb third_party/picosha2 third_party/json
@@ -133,6 +136,15 @@ if(CYIMAGELAB_BUILD_TESTS)
         $<$<BOOL:${CYIMAGELAB_WITH_JPEG}>:CYIMAGELAB_TEST_JPEG>
         $<$<BOOL:${CYIMAGELAB_WITH_OPENCV}>:CYIMAGELAB_TEST_OPENCV>)
     add_test(NAME cyimagelab.core COMMAND cyimagelab_tests)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        if(CYIMAGELAB_WITH_CURL)
+            target_compile_definitions(cyimagelab_tests PRIVATE CYIMAGELAB_TEST_CURL)
+        endif()
+        add_executable(cyimagelab_process_tests tests/posix_process.cpp)
+        target_link_libraries(cyimagelab_process_tests PRIVATE CyImageLab::CyImageLab)
+        add_test(NAME cyimagelab.process COMMAND cyimagelab_process_tests)
+        set_tests_properties(cyimagelab.process PROPERTIES TIMEOUT 10)
+    endif()
 
     add_library(cyimagelab_test_plugin MODULE tests/plugin_fixture.cpp)
     target_include_directories(cyimagelab_test_plugin PRIVATE include)
@@ -160,6 +172,7 @@ write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/CyImageLabConfigVe
 )
 install(TARGETS cyimagelab EXPORT CyImageLabTargets ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
 install(DIRECTORY include/ DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/include/cyimagelab/version.hpp" DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/cyimagelab")
 install(EXPORT CyImageLabTargets NAMESPACE CyImageLab:: DESTINATION "${cyimagelab_cmake_dir}")
 install(FILES
     "${CMAKE_CURRENT_BINARY_DIR}/CyImageLabConfig.cmake"

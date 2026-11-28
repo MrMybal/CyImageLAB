@@ -20,7 +20,11 @@ Json run(const ProcessRequest& request, std::function<bool()> cancelled = {}) {
 }
 
 ProcessRequest vision_host(const std::filesystem::path& tool, std::string_view command) {
+#ifdef _WIN32
     return {tool / "runtime/python.exe", {"-I", "-B", tool / "tool.py", command}, {}};
+#else
+    return {tool / "runtime/bin/python3", {"-I", "-B", tool / "tool.py", command}, {}};
+#endif
 }
 
 } // namespace

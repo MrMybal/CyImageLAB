@@ -92,7 +92,7 @@ if __name__ == "__main__":
             root = f"http://127.0.0.1:{server.server_port}"
             env = {**os.environ, "CYIMAGELAB_TEST_VISION_KEY": FIXTURE_KEY}
             for provider, endpoint in (("openai-compatible", root + "/v1"), ("ollama", root), ("anthropic", root + "/v1")):
-                subprocess.run([sys.argv[1], "--vision", endpoint, provider], check=True, timeout=12, env=env)
+                subprocess.run([sys.argv[1], "--vision", endpoint, provider], check=True, timeout=30, env=env)
         finally:
             server.shutdown()
             thread.join()

@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parent
-WORKER = ROOT.parents[1] / 'CyImageLabWorker.exe'
+WORKER = ROOT.parents[1] / ('CyImageLabWorker.exe' if os.name == 'nt' else 'CyImageLabWorker')
 MAX_IMAGE_BYTES = 256 * 1024**2
 MAX_PREVIEW_BYTES = 16 * 1024**2
 VISION_INSTRUCTIONS = (
@@ -186,7 +186,13 @@ def main(argv):
         fixed = tuple(Path(value).resolve() for value in argv[1:])
         argv = ['mcp']
     if '--data-dir' not in argv:
-        profile = Path(os.environ.get('LOCALAPPDATA', ROOT.parents[1])) / 'CyImageLab' / 'CyToolsCore'
+        portable = ROOT.parents[2] / '_cyinstall' / 'portable.json'
+        if portable.is_file() and json.loads(portable.read_text(encoding='utf-8')).get('app_id') == 'mrmybal.cyimagelab':
+            profile = ROOT.parents[2] / 'UserData/data/CyToolsCore'
+        elif os.name == 'nt':
+            profile = Path(os.environ.get('LOCALAPPDATA', ROOT.parents[1])) / 'CyImageLab/CyToolsCore'
+        else:
+            profile = Path(os.environ.get('XDG_DATA_HOME', str(Path.home() / '.local/share'))) / 'CyImageLab/CyToolsCore'
         argv += ['--data-dir', str(profile)]
     return run_cli(lambda data_dir, **options: create_runtime(data_dir, config=config, fixed=fixed, **options),
                    argv or ['--help'])

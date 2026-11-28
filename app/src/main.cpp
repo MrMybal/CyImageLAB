@@ -1,6 +1,6 @@
 #include "desktop.hpp"
 
-#include <cyui/Core.h>
+#include <cyui/CyUI.h>
 #include <cyimagelab/ui/workspace.hpp>
 
 #include <imgui_impl_dx11.h>
@@ -17,6 +17,8 @@ namespace {
 namespace fs = std::filesystem;
 namespace app = cyimagelab::app;
 using Microsoft::WRL::ComPtr;
+
+static_assert(CYUI_VERSION_NUM >= 10300, "CyImageLab requires CyUI 1.3.0 or newer.");
 
 constexpr wchar_t window_class[] = L"CyImageLab.Desktop";
 
@@ -201,7 +203,7 @@ public:
 };
 
 int run(HINSTANCE instance, int show, const app::AppConfig& config, const fs::path& source, app::Installer& installer,
-        std::optional<app::Installer::Reply> startup, std::string updated_from) {
+        std::optional<app::Installer::Reply> startup, std::string updated_from, bool smoke) {
     ImGui_ImplWin32_EnableDpiAwareness();
     WindowEvents events;
     const Window window(instance, events);
@@ -212,6 +214,7 @@ int run(HINSTANCE instance, int show, const app::AppConfig& config, const fs::pa
     ShowWindow(window.handle, show);
     UpdateWindow(window.handle);
 
+    unsigned rendered_frames = 0;
     for (;;) {
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -245,6 +248,7 @@ int run(HINSTANCE instance, int show, const app::AppConfig& config, const fs::pa
         ImGui::Render();
         renderer.draw();
         desktop.poll_installer();
+        if (smoke && ++rendered_frames >= 120) return 0;
     }
 }
 } // namespace
@@ -256,10 +260,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         const std::unique_ptr<wchar_t*, decltype(release)> argv(CommandLineToArgvW(GetCommandLineW(), &argc), release);
         fs::path config, source;
         std::string updated_from;
+        bool smoke = false;
         if (!argv) throw std::runtime_error("Could not read the command line.");
         for (int i = 1; i < argc; ++i) {
             const auto argument = std::wstring_view(argv.get()[i]);
             if (argument == L"--config" && i + 1 < argc) config = argv.get()[++i];
+            else if (argument == L"--smoke-test") smoke = true;
             else if (argument == L"--cy-updated-from" && i + 1 < argc)
                 updated_from = app::path_utf8(fs::path(argv.get()[++i]));
             else if (!argument.starts_with(L"--") && source.empty()) source = argument;
@@ -268,7 +274,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         app::Installer installer;
         auto startup = installer.startup();
         if (startup && startup->code == 103 && installer.show_window(true, startup->message)) return 0;
-        return run(instance, show, app::load_config(config), source, installer, std::move(startup), std::move(updated_from));
+        return run(instance, show, app::load_config(config), source, installer, std::move(startup), std::move(updated_from), smoke);
     } catch (const std::exception& error) {
         const std::string_view utf8 = error.what();
         try {

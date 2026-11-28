@@ -1,0 +1,9 @@
+{
+  "locales": ["en", "fr"],
+  "pages": {
+    "overview": {"anchors": ["first-analysis", "read-the-summary"]},
+    "forensics": {"anchors": ["file-structure", "manual-tools"], "media": ["png-structure"]},
+    "vision": {"anchors": ["send-a-preview", "local-models"]},
+    "integration": {"anchors": ["library", "mcp", "L1", "L2", "code-2-L1"]}
+  }
+}

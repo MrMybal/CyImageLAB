@@ -8,17 +8,19 @@
     <td width="400" align="center" valign="middle"><strong>Image forensics</strong></td>
     <td width="300" align="right" valign="top">
       <p><sub>Application and library license</sub><br><a href="LICENSE"><strong>MIT</strong></a></p>
-      <p><sub>Source version</sub><br><a href="VERSION.md"><strong>0.1.0</strong></a><br>First release</p>
-      <p><sub>Desktop target</sub><br>Windows x64</p>
+      <p><sub>Source version</sub><br><a href="VERSION.md"><strong>0.2.1</strong></a><br>Desktop update</p>
+      <p><sub>Desktop targets</sub><br>Windows x64 · Linux x64</p>
     </td>
   </tr>
 </table>
 
 # CyImageLab
 
-CyImageLab provides a C++20 image forensics engine and a Windows workbench. Inspect original bytes and decoded pixels, run individual measurements, and export structured reports. Use the engine in another application or add the optional CyUI viewer and report panels.
+CyImageLab provides a C++20 image forensics engine and a Windows/Linux workbench. Inspect original bytes and decoded pixels, run individual measurements, and export structured reports. Use the engine in another application or add the optional CyUI viewer and report panels.
 
 [![CyImageLab inspecting an original PNG text block](.CyDocBuild/assets/png-structure.png)](.CyDocBuild/assets/png-structure.png)
+
+*Original PNG bytes in a demonstration file, shown in an earlier workbench layout.*
 
 ## What it does
 
@@ -29,9 +31,22 @@ CyImageLab provides a C++20 image forensics engine and a Windows workbench. Insp
 
 The [version notes](VERSION.md) describe this snapshot’s limits. Open `Documentation/Documentation.html` from the checkout for the [English offline manual](Documentation/Documentation.html#/en/overview). Use **Help → User manual** or **F1** from the desktop build.
 
+- [First analysis, with expected results](Documentation/Documentation.html#/en/overview/first-analysis)
+- [Compare images and examine details](Documentation/Documentation.html#/en/investigation/compare-reference)
+- [Keep a case and choose an export](Documentation/Documentation.html#/en/case-reports/exports)
+- [Troubleshooting](Documentation/Documentation.html#/en/troubleshooting)
+
+The complete English and French manual uses CyDoc 0.2.0 and opens directly from local files. Distribute the entire `Documentation` folder with the application.
+
 ---
 
 ## Installation and build
+
+Download the [0.2.1 release](https://github.com/MrMybal/CyImageLAB/releases/tag/v0.2.1). Linux also provides a `.deb`, installed with `sudo apt install ./CyImageLab-0.2.1-linux-x64.deb`. CyInstaller uses GitHub HTTPS/SHA-256 mode without a publisher signature. This private repository requires a GitHub login for manual downloads; online updating requires anonymously readable assets. Existing 0.1.0 Ed25519 installations must follow the [offline migration](Documentation/Documentation.html#/en/troubleshooting/update-migration).
+
+Windows x64: run `CyImageLab-0.2.1-win-x64-setup.exe`, or extract `CyImageLab-0.2.1-win-x64-portable.zip` and open `bin/CyImageLab.exe`.
+
+Linux x64: make `CyImageLab-0.2.1-linux-x64-setup.run` executable and run it, or extract `CyImageLab-0.2.1-linux-x64-portable.zip` and open `bin/CyImageLab`. The Linux build targets Ubuntu 24.04 or a compatible system with glibc 2.39+, SDL2, OpenGL, the Vulkan loader, Zenity and libcurl. A private Python runtime is included; the package's README lists its system dependencies. Portable copies keep settings and cache under `UserData`; their bundled `CyInstallerUpdate` manages updates for that copy.
 
 Build the library with a C++20 compiler and CMake 3.21 or newer. On Windows, run these commands from a Visual Studio developer terminal with Ninja.
 
@@ -50,6 +65,7 @@ target_link_libraries(my_app PRIVATE CyImageLab::CyImageLab)
 ```
 
 - [Build the Windows workbench and configure MCP](app/README.md)
+- [Build the Linux workbench](app/README.md#compiler-sous-linux)
 - [Install or package the Windows workbench with CyInstaller](app/README.md#installation-windows-avec-cyinstaller)
 - [Embed the CyUI panels](ui/README.md)
 - [Detailed library reference in French](LIBRARY.fr.md)

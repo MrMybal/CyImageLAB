@@ -110,33 +110,6 @@ std::string localized_warning(const std::string& value) {
     return found == messages.end() ? value : tr(*found);
 }
 
-void hex_window(std::span<const std::uint8_t> bytes, std::size_t first, std::size_t count, std::size_t columns) {
-    const cyui::ScopedFont mono(cyui::monoFont());
-    const auto& p = cyui::palette();
-    constexpr std::string_view digits = "0123456789ABCDEF";
-    for (std::size_t row = 0; row < count; row += columns) {
-        const auto length = std::min(columns, count - row);
-        std::string hex, ascii;
-        for (std::size_t i = 0; i < columns; ++i) {
-            if (i && i % 8 == 0) hex += ' ';
-            if (i < length) {
-                const auto byte = bytes[first + row + i];
-                hex += digits[byte >> 4];
-                hex += digits[byte & 15];
-                ascii += byte >= 32 && byte <= 126 ? static_cast<char>(byte) : '.';
-            } else {
-                hex += "  ";
-            }
-            hex += ' ';
-        }
-        ImGui::TextColored(cyui::vec(p.textFaint), "%s", position(first + row).c_str());
-        ImGui::SameLine(0, cyui::dp(14));
-        ImGui::TextUnformatted(hex.c_str());
-        ImGui::SameLine(0, cyui::dp(8));
-        ImGui::TextColored(cyui::vec(p.textDim), "%s", ascii.c_str());
-    }
-}
-
 } // namespace
 
 void register_structure_translations() {
@@ -157,12 +130,11 @@ void register_structure_translations() {
         {"structure.Bytes beyond the format's end or declared boundary. They may be padding or appended data.",
          "Ces octets se trouvent après la fin définie par le format. Ils peuvent être du remplissage ou des données ajoutées."},
         {"structure.Original bytes", "Octets du fichier"}, {"structure.Whole file", "Fichier entier"},
-        {"structure.Jump to", "Aller à l’adresse"}, {"structure.Go", "Aller"},
-        {"structure.Previous bytes", "Précédents"}, {"structure.Next bytes", "Suivants"},
-        {"structure.Offset outside the displayed range.", "Cette adresse est hors de la plage affichée."},
+        {"structure.Go", "Aller"},
+        {"structure.Invalid file address.", "L’adresse est invalide ou hors du fichier."},
         {"structure.Export block", "Exporter ce bloc"}, {"structure.Fields", "Champs décodés dans ce bloc"},
         {"structure.Export displayed bytes", "Exporter la plage affichée"},
-        {"structure.Hexadecimal and printable text", "Valeurs hexadécimales et texte imprimable"},
+        {"structure.Export selection", "Exporter la sélection"},
         {"structure.Exported data contains the selected bytes as stored.", "L’export reprend les octets stockés du bloc sélectionné."},
         {"structure.PNG signature", "Signature PNG"}, {"structure.Identifies the file as PNG.", "Identifie le format PNG."},
         {"structure.Image header", "En-tête de l’image"}, {"structure.Records dimensions, bit depth and pixel encoding.", "Indique les dimensions, la profondeur et l’encodage des pixels."},
@@ -236,6 +208,45 @@ void register_structure_translations() {
 
 std::string structure_warning_text(const std::string& warning) { return localized_warning(warning); }
 
+void StructureHexView::reset(std::size_t offset) {
+    state_ = {};
+    state_.topOffset = offset;
+}
+
+bool StructureHexView::go_to(std::string_view address, std::size_t file_size) {
+    const auto offset = parse_offset(address);
+    if (!offset || *offset >= file_size) return false;
+    state_.topOffset = *offset;
+    state_.anchor = state_.caret = state_.reveal = *offset;
+    return true;
+}
+
+StructureHexView::Ranges StructureHexView::draw(std::span<const std::uint8_t> bytes,
+                                               std::optional<ByteRange> block, ImVec2 size) {
+    Ranges ranges;
+    const cyui::HexSource source{bytes.size(), [&](std::uint64_t offset, std::uint8_t* target, std::size_t count) {
+        if (offset >= bytes.size()) return std::size_t{0};
+        const auto first = static_cast<std::size_t>(offset);
+        const auto visible = bytes.subspan(first, std::min(count, bytes.size() - first));
+        std::ranges::copy(visible, target);
+        // HexView 1.3 reads the displayed bytes after any clipboard reads.
+        ranges.displayed = {first, visible.size()};
+        return visible.size();
+    }};
+    cyui::HexHighlight highlight;
+    cyui::HexViewOptions options;
+    if (block) {
+        highlight.range = {block->offset, block->length};
+        options.highlights = {&highlight, 1};
+    }
+    const auto result = cyui::hexView("##original-bytes", state_, source, size, options);
+    if (result.selection) {
+        ranges.selection = ByteRange{static_cast<std::size_t>(result.selection->offset),
+                                     static_cast<std::size_t>(result.selection->length)};
+    }
+    return ranges;
+}
+
 std::optional<ByteRange> StructureView::draw(const Image* image, const FileInspection* inspection,
                                               std::string_view diagnostic, std::uint64_t revision) {
     if (!image) {
@@ -245,9 +256,10 @@ std::optional<ByteRange> StructureView::draw(const Image* image, const FileInspe
     const auto bytes = image->bytes();
     if (revision_ != revision) {
         revision_ = revision;
-        selected_ = cursor_ = 0;
+        selected_ = 0;
+        hex_.reset();
         offset_.fill(0);
-        invalid_offset_ = whole_file_ = false;
+        invalid_offset_ = false;
         filter_.clear();
     }
     if (!inspection) {
@@ -272,8 +284,8 @@ std::optional<ByteRange> StructureView::draw(const Image* image, const FileInspe
     if (inspection) {
         const auto select = [&](std::size_t index, std::size_t offset) {
             selected_ = index;
-            cursor_ = offset;
-            whole_file_ = invalid_offset_ = false;
+            hex_.reset(offset);
+            invalid_offset_ = false;
             offset_.fill(0);
         };
         if (ImGui::BeginChild("##blocks", {side_by_side ? std::min(cyui::dp(400), width * 0.42f) : 0,
@@ -339,8 +351,8 @@ std::optional<ByteRange> StructureView::draw(const Image* image, const FileInspe
         const Segment* block = inspection && selected_ < inspection->segments.size() ? &inspection->segments[selected_] : nullptr;
         const auto trailing = inspection && !block ? inspection->trailing : std::optional<ByteRange>{};
         const auto selection = block ? std::optional{block->bytes} : trailing;
-        auto range = selection.value_or(ByteRange{0, bytes.size()});
         if (selection) {
+            const auto range = *selection;
             const auto* entry = block ? info(block->type) : nullptr;
             const auto name = entry ? tr(entry->name) : block ? block->type : tr("Bytes after the image");
             cyui::heading(name.c_str(), 3);
@@ -370,11 +382,6 @@ std::optional<ByteRange> StructureView::draw(const Image* image, const FileInspe
             }
             if (cyui::iconTextButton(cyui::icon::exportFile, label("Export block").c_str())) export_request = range;
             if (ImGui::IsItemHovered()) cyui::tooltip(tr("Exported data contains the selected bytes as stored.").c_str());
-            ImGui::SameLine();
-            if (ImGui::Checkbox(label("Whole file").c_str(), &whole_file_)) {
-                offset_.fill(0);
-                invalid_offset_ = false;
-            }
         } else {
             cyui::heading(tr("Whole file").c_str(), 3);
             cyui::textDim("%zu %s", bytes.size(), tr("bytes").c_str());
@@ -395,55 +402,38 @@ std::optional<ByteRange> StructureView::draw(const Image* image, const FileInspe
             }
             if (heading) cyui::endProperties();
         }
-        if (whole_file_) range = {0, bytes.size()};
-        if (range.length > 0 && range.offset <= bytes.size() && range.length <= bytes.size() - range.offset) {
-            const auto end = range.offset + range.length;
-            cursor_ = std::clamp(cursor_, range.offset, end - 1);
+        if (!bytes.empty()) {
             cyui::space(6);
             cyui::sectionTitle(tr("Original bytes").c_str());
-            if (offset_.front() == '\0') std::snprintf(offset_.data(), offset_.size(), "%s", position(cursor_).c_str());
-            const auto columns = ImGui::GetContentRegionAvail().x >= cyui::dp(600) ? std::size_t{16} : std::size_t{8};
-            const auto page = columns * 16;
-            const auto advance = [&](std::size_t next) {
-                cursor_ = next;
-                offset_.fill(0);
-                invalid_offset_ = false;
-            };
             if (cyui::beginToolbar("##hex-toolbar")) {
                 ImGui::SetNextItemWidth(cyui::dp(130));
-                const bool enter = ImGui::InputTextWithHint("##byte-address", "0x00000000",
+                const bool enter = ImGui::InputTextWithHint("##byte-address", "42 / 0x2A",
                     offset_.data(), offset_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
                 if (ImGui::IsItemHovered()) cyui::tooltip(tr("Decimal or hexadecimal (0x…) address").c_str());
                 ImGui::SameLine();
                 const bool go = cyui::button(label("Go").c_str());
-                if (enter || go) {
-                    const auto parsed = parse_offset(offset_.data());
-                    invalid_offset_ = !parsed || *parsed < range.offset || *parsed >= end;
-                    if (!invalid_offset_) cursor_ = *parsed;
-                }
-                ImGui::SameLine();
-                cyui::toolbarSeparator();
-                ImGui::SameLine();
-                {
-                    const cyui::ScopedDisabled disabled(cursor_ == range.offset);
-                    if (cyui::iconButton(cyui::icon::chevronLeft, tr("Previous bytes").c_str()))
-                        advance(cursor_ - std::min(page, cursor_ - range.offset));
-                }
-                ImGui::SameLine(0, cyui::dp(2));
-                {
-                    const cyui::ScopedDisabled disabled(end - cursor_ <= page);
-                    if (cyui::iconButton(cyui::icon::chevronRight, tr("Next bytes").c_str())) advance(cursor_ + page);
-                }
-                ImGui::SameLine();
-                cyui::textDim("%s – %s", position(cursor_).c_str(),
-                              position(cursor_ + std::min(page, end - cursor_) - 1).c_str());
-                ImGui::SameLine();
-                if (cyui::iconButton(cyui::icon::exportFile, tr("Export displayed bytes").c_str()))
-                    export_request = ByteRange{cursor_, std::min(page, end - cursor_)};
+                if (enter || go) invalid_offset_ = !hex_.go_to(offset_.data(), bytes.size());
             }
             cyui::endToolbar();
-            if (invalid_offset_) cyui::callout(cyui::Tone::warning, tr("Offset outside the displayed range.").c_str());
-            hex_window(bytes, cursor_, std::min(page, end - cursor_), columns);
+            if (invalid_offset_) cyui::callout(cyui::Tone::warning, tr("Invalid file address.").c_str());
+            const float height = std::max(cyui::dp(165), ImGui::GetContentRegionAvail().y - 2 * ImGui::GetFrameHeightWithSpacing());
+            const auto ranges = hex_.draw(bytes, selection, {0, height});
+            {
+                const cyui::ScopedDisabled disabled(ranges.displayed.length == 0);
+                if (cyui::iconTextButton(cyui::icon::exportFile, label("Export displayed bytes").c_str()))
+                    export_request = ranges.displayed;
+                if (ranges.displayed.length && ImGui::IsItemHovered()) {
+                    const auto first = ranges.displayed.offset;
+                    const auto last = first + ranges.displayed.length - 1;
+                    cyui::tooltip((position(first) + " – " + position(last)).c_str());
+                }
+            }
+            ImGui::SameLine();
+            {
+                const cyui::ScopedDisabled disabled(!ranges.selection);
+                if (cyui::iconTextButton(cyui::icon::exportFile, label("Export selection").c_str()))
+                    export_request = ranges.selection;
+            }
         }
     }
     ImGui::EndChild();

@@ -64,13 +64,20 @@ bool matches_file(const std::filesystem::path& path, const ModelArtifact& artifa
 
 } // namespace
 
-ModelStore::ModelStore(std::filesystem::path directory) {
+ModelStore::ModelStore(std::filesystem::path directory) : ModelStore(std::move(directory), {}) {}
+
+ModelStore::ModelStore(std::filesystem::path directory, SharedPaths shared_paths)
+    : shared_paths_(std::move(shared_paths)) {
     if (directory.empty()) throw Error(ErrorCode::invalid_argument, "A model store directory is required.");
     directory_ = std::filesystem::absolute(std::move(directory));
 }
 
 std::optional<std::filesystem::path> ModelStore::locate(const ModelArtifact& artifact) const {
     validate(artifact);
+    if (shared_paths_) {
+        auto shared = shared_paths_(artifact);
+        if (shared && shared->is_absolute() && matches_file(*shared, artifact)) return shared;
+    }
     auto path = target_path(directory_, artifact);
     if (matches_file(path, artifact)) return path;
     return std::nullopt;

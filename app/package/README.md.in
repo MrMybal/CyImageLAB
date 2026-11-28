@@ -1,0 +1,21 @@
+# CyImageLab @PROJECT_VERSION@
+
+[Français](README.fr.md)
+
+Open `bin/CyImageLab.exe` on Windows, or `bin/CyImageLab` on Linux. Keep the complete directory together, including `CyImageLab-data` and `Documentation` inside `bin`.
+
+Read the [English manual](bin/Documentation/Documentation.html#/en/overview) for your first analysis, comparisons, reports and troubleshooting. **Help → User manual** or **F1** opens the same reader.
+
+An autonomous portable archive includes `_cyinstall/portable.json` and `CyInstallerUpdate` (`.exe` on Windows). Settings, data, cache and logs remain under `UserData`; move the entire extracted folder to move that copy. Run its updater to maintain that copy. An installed copy uses the operating system's user profile instead.
+
+Linux x64 packages target Ubuntu 24.04 / glibc 2.39+. A private Python runtime is bundled. Install its system libraries, SDL2, OpenGL, the Vulkan loader, Zenity and libcurl on Ubuntu:
+
+```sh
+sudo apt install libsdl2-2.0-0 libgl1 libopengl0 libvulkan1 zenity libcurl4t64 libssl3t64 libffi8 libsqlite3-0 libexpat1 zlib1g libbz2-1.0 liblzma5 libuuid1 libstdc++6
+```
+
+The Vulkan loader is required at startup; GPU tools also need a Vulkan driver. Model weights, model dependencies and CyModelHub are optional separate installations.
+
+CyImageLab uses the MIT license. Keep the supplied `LICENCES` folder and the product notices in `share/CyImageLab`. See the [project and release notes](https://github.com/MrMybal/CyImageLAB) for source builds and updates.
+
+Updates use GitHub HTTPS and SHA-256 checks without a publisher signature. This private repository requires authenticated manual downloads; online updates require publicly accessible assets. See [migration and updates](bin/Documentation/Documentation.html#/en/troubleshooting/update-migration) before replacing 0.1.0. On Ubuntu, install the DEB using `sudo apt install ./CyImageLab-@PROJECT_VERSION@-linux-x64.deb`, without adding a publisher APT repository.

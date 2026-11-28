@@ -11,12 +11,17 @@
 #include "toolbox.hpp"
 
 #include <cyimagelab/ui/workspace.hpp>
+#include <cyimagelab/version.hpp>
 #include <cyui/Core.h>
 
+#ifdef _WIN32
 #include <commdlg.h>
 #include <shellapi.h>
 #include <shlwapi.h>
 #include <wrl/client.h>
+#else
+#include <SDL_opengl.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -24,12 +29,15 @@
 #include <cwctype>
 #include <fstream>
 #include <future>
+#include <thread>
 #include <utility>
 
 namespace cyimagelab::app {
 namespace fs = std::filesystem;
 namespace {
+#ifdef _WIN32
 using Microsoft::WRL::ComPtr;
+#endif
 
 constexpr std::size_t max_recent_files = 8;
 
@@ -169,7 +177,8 @@ std::string json_string(const Json& object, const char* key, std::string fallbac
 
 enum class FileDialog { open, json, binary, html, case_save, case_open, png, shader_open, shader_save };
 
-fs::path pick_file(HWND owner, const char* title, FileDialog purpose = FileDialog::open, std::wstring_view name = {}) {
+fs::path pick_file(NativeWindow owner, const char* title, FileDialog purpose = FileDialog::open, std::wstring_view name = {}) {
+#ifdef _WIN32
     std::wstring path(32768, L'\0');
     const bool save = purpose != FileDialog::open && purpose != FileDialog::case_open && purpose != FileDialog::shader_open;
     if (!name.empty() && name.size() < 256) path.replace(0, name.size(), name);
@@ -213,6 +222,28 @@ fs::path pick_file(HWND owner, const char* title, FileDialog purpose = FileDialo
     if ((save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog))) return fs::path(path.c_str());
     if (CommDlgExtendedError()) throw std::runtime_error("The file dialog could not be opened.");
     return {};
+#else
+    (void)owner;
+    const bool save = purpose != FileDialog::open && purpose != FileDialog::case_open && purpose != FileDialog::shader_open;
+    const auto executable = tool_path(load_config(), "zenity", "zenity");
+    if (executable.empty()) throw std::runtime_error("Install zenity to use file selection dialogs.");
+    ProcessRequest request;
+    request.executable = executable;
+    request.arguments = {"--file-selection", "--title=" + tr(title)};
+    if (save) request.arguments.insert(request.arguments.end(), {"--save", "--confirm-overwrite"});
+    const char* default_name = purpose == FileDialog::json ? "report.json" : purpose == FileDialog::html ? "report.html" :
+        purpose == FileDialog::case_save ? "investigation.cycase" : purpose == FileDialog::binary ? "block.bin" : nullptr;
+    if (!name.empty()) request.arguments.emplace_back("--filename=" + path_utf8(fs::path(name)));
+    else if (default_name) request.arguments.emplace_back(std::string("--filename=") + default_name);
+    request.timeout = std::chrono::hours(24);
+    request.max_output_bytes = 64 * 1024;
+    const auto result = native_process_runner()(request);
+    if (result.exit_code == 1) return {};
+    if (result.exit_code != 0) throw std::runtime_error("The file dialog could not be opened: " + result.diagnostic);
+    auto path = std::string(result.output.begin(), result.output.end());
+    if (!path.empty() && path.back() == '\n') path.pop_back();
+    return utf8_path(path);
+#endif
 }
 
 struct Decoded {
@@ -244,7 +275,8 @@ Decoded decode(const Engine& engine, std::shared_ptr<const Image> file, std::siz
     return result;
 }
 
-ComPtr<ID3D11ShaderResourceView> upload(ID3D11Device* device, const ui::RgbaPreview& preview) {
+PreviewTexture upload(NativeRenderer* device, const ui::RgbaPreview& preview) {
+#ifdef _WIN32
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = static_cast<UINT>(preview.width);
     desc.Height = static_cast<UINT>(preview.height);
@@ -261,12 +293,33 @@ ComPtr<ID3D11ShaderResourceView> upload(ID3D11Device* device, const ui::RgbaPrev
         throw std::runtime_error("Could not upload the image preview.");
     }
     return view;
+#else
+    (void)device;
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    if (!texture) throw std::runtime_error("Could not allocate the image preview texture.");
+    PreviewTexture result(texture);
+    GLint previous = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, static_cast<GLsizei>(preview.width), static_cast<GLsizei>(preview.height),
+                 0, GL_RGBA, GL_UNSIGNED_BYTE, preview.rgba.data());
+    const auto error = glGetError();
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previous));
+    if (error != GL_NO_ERROR) throw std::runtime_error("Could not upload the image preview.");
+    return result;
+#endif
 }
 
 struct Document {
     std::shared_ptr<const Image> file;
     std::shared_ptr<const Pixels> pixels;
-    ComPtr<ID3D11ShaderResourceView> texture;
+    PreviewTexture texture;
     std::string warning;
     std::optional<FileInspection> inspection;
     std::string structure_warning;
@@ -346,10 +399,12 @@ std::string describe_tool(const ToolRequest& request, const Image* reference) {
 } // namespace
 
 struct Desktop::Impl {
-    HWND window;
-    ID3D11Device* device;
+    NativeWindow window;
+    NativeRenderer* device;
     AppConfig configuration;
     WorkspaceEngine runtime;
+    std::future<WorkspaceEngine> model_refresh;
+    std::uint64_t config_revision = 0, refresh_revision = 0;
     Installer& installer;
     std::optional<Installer::Reply> startup_reply;
     std::string updated_from;
@@ -359,7 +414,7 @@ struct Desktop::Impl {
     ui::WorkspaceState workbench;
     Toolbox toolbox;
     ProcessingLab lab;
-    ComPtr<ID3D11ShaderResourceView> lab_texture;
+    PreviewTexture lab_texture;
     std::uint64_t lab_texture_revision = 0;
     ui::ViewerState lab_viewer;
     StructureView structures;
@@ -402,7 +457,7 @@ struct Desktop::Impl {
     bool want_html = false, want_case_open = false, want_case_save = false, want_case_save_as = false, want_case_new = false;
     bool want_png = false, want_shader_open = false, want_shader_save = false;
 
-    Impl(HWND handle, ID3D11Device* renderer, const AppConfig& config, Installer& installed,
+    Impl(NativeWindow handle, NativeRenderer* renderer, const AppConfig& config, Installer& installed,
          std::optional<Installer::Reply> startup, std::string previous_version)
         : window(handle), device(renderer), configuration(config), runtime(config), installer(installed),
           startup_reply(std::move(startup)), updated_from(std::move(previous_version)) {
@@ -433,6 +488,9 @@ struct Desktop::Impl {
         const auto ai = config.data.contains("ai") && config.data["ai"].is_object() ? config.data["ai"] : Json::object();
         (void)cyui::setLocale(json_string(config.data, "language", "en").c_str());
         (void)cyui::setTheme(json_string(config.data, "theme", "mid-grey").c_str());
+        const auto selected_models = config.data.find("model_profiles");
+        if (show_setup || selected_models == config.data.end() || !selected_models->is_array() ||
+            !selected_models->empty()) refresh_model_hub();
         if (providers.empty()) return;
         const auto choice = json_string(ai, "provider", "ollama");
         const auto found = std::ranges::find(providers, choice, &VisionProvider::id);
@@ -450,16 +508,44 @@ struct Desktop::Impl {
 
     // ---- Jobs ------------------------------------------------------------------------------------
 
+    void refresh_model_hub() {
+        if (model_refresh.valid()) return;
+        refresh_revision = config_revision;
+        std::packaged_task<WorkspaceEngine()> task([config = configuration] {
+            return WorkspaceEngine(config, query_model_hub(config));
+        });
+        auto result = task.get_future();
+        // The task owns its configuration. Closing the UI does not wait for a read-only probe.
+        std::thread(std::move(task)).detach();
+        model_refresh = std::move(result);
+    }
+
+    void poll_model_hub() {
+        if (busy() || !model_refresh.valid() ||
+            model_refresh.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        try {
+            auto updated = model_refresh.get();
+            if (refresh_revision == config_revision) runtime = std::move(updated);
+        } catch (const std::exception& failure) {
+            if (refresh_revision == config_revision) runtime.model_hub.error = failure.what();
+        }
+    }
+
     void open_settings() {
         try {
-            if (!settings) settings.emplace(configuration);
+            if (!settings) settings.emplace(configuration, runtime.model_hub);
             show_configuration = true;
+            if (!runtime.model_hub.total && runtime.model_hub.error.empty()) refresh_model_hub();
         } catch (const std::exception& failure) {
             error = failure.what();
         }
     }
 
     void apply_settings(SettingsRequest request) {
+        if (request.refresh_models) {
+            refresh_model_hub();
+            return;
+        }
         request.config.data["language"] = cyui::locale();
         request.config.data["theme"] = cyui::currentThemeKey();
         request.config.data["recent_files"] = recent;
@@ -467,7 +553,7 @@ struct Desktop::Impl {
         settings_feedback = tr(request.download_profile.empty() ? "Configuring analysis" : "Downloading and verifying model files");
         start(Job::configure, [request = std::move(request)]() mutable {
             if (!request.download_profile.empty()) install_model(request.config, request.download_profile);
-            WorkspaceEngine updated(request.config);
+            WorkspaceEngine updated(request.config, query_model_hub(request.config));
             save_config(request.config);
             return Reconfigured{std::move(request.config), std::move(updated)};
         });
@@ -692,10 +778,9 @@ struct Desktop::Impl {
         }
         try {
             if (case_file.file.empty() && (case_at_risk() || !case_file.title.empty() || !case_file.examiner.empty())) {
-                const auto question = utf8_path(tr("Save the investigation before closing CyImageLab?")).wstring();
-                const auto answer = MessageBoxW(window, question.c_str(), L"CyImageLab", MB_YESNOCANCEL | MB_ICONQUESTION);
-                if (answer == IDYES) save_case_as();
-                if (answer != IDNO && case_file.file.empty()) return false;
+                const auto answer = confirm_save(window, tr("Save the investigation before closing CyImageLab?"));
+                if (answer == 1) save_case_as();
+                if (answer != 0 && case_file.file.empty()) return false;
             } else if (!case_file.file.empty() && case_file.unsaved) {
                 save_current_case();
             }
@@ -789,9 +874,10 @@ struct Desktop::Impl {
                 }
                 workbench.viewer.fit();
             } else if (auto* configured = std::get_if<Reconfigured>(&completed)) {
+                ++config_revision;
                 configuration = std::move(configured->config);
                 runtime = std::move(configured->runtime);
-                if (show_configuration) settings.emplace(configuration);
+                if (show_configuration) settings.emplace(configuration, runtime.model_hub);
                 else settings.reset();
                 settings_feedback = tr("Settings saved. Run a new analysis to use them.");
                 cyui::notify(settings_feedback.c_str(), cyui::Tone::success);
@@ -808,7 +894,7 @@ struct Desktop::Impl {
                     cyui::notify(tr("Report exported").c_str(), cyui::Tone::success);
                     case_file.log(tr(exported.html ? "HTML report exported" : "JSON report exported"), path_utf8(exported.path), sha);
                     if (exported.html && open_html_after)
-                        ShellExecuteW(window, L"open", exported.path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                        (void)open_external(exported.path);
                 }
             }
         } catch (const std::exception& failure) {
@@ -831,6 +917,7 @@ struct Desktop::Impl {
 
     void open_manual() {
         const auto manual = executable_directory() / "Documentation/Documentation.html";
+#ifdef _WIN32
         std::error_code failure;
         std::wstring url(32768, L'\0');
         auto length = static_cast<DWORD>(url.size());
@@ -840,6 +927,16 @@ struct Desktop::Impl {
             if (reinterpret_cast<INT_PTR>(ShellExecuteW(window, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32)
                 return;
         }
+#else
+        std::string url = "file://";
+        constexpr char hex[] = "0123456789ABCDEF";
+        for (const unsigned char byte : path_utf8(manual)) {
+            if ((byte < 128 && std::isalnum(byte)) || byte == '/' || byte == '-' || byte == '_' || byte == '.' || byte == '~') url += char(byte);
+            else { url += '%'; url += hex[byte >> 4]; url += hex[byte & 15]; }
+        }
+        url += cyui::locale() == "fr" ? "#/fr/overview" : "#/en/overview";
+        if (fs::is_regular_file(manual) && open_external(std::string_view(url))) return;
+#endif
         cyui::notify(tr("Could not open the user manual.").c_str());
     }
 
@@ -937,7 +1034,7 @@ struct Desktop::Impl {
             ImGui::MenuItem(label("Open the HTML report after export").c_str(), nullptr, &open_html_after);
             ImGui::MenuItem(label("Include map values in exports").c_str(), nullptr, &export_map_samples);
             ImGui::Separator();
-            if (ImGui::MenuItem(label("Quit").c_str(), "Alt+F4")) PostMessageW(window, WM_CLOSE, 0, 0);
+            if (ImGui::MenuItem(label("Quit").c_str(), "Alt+F4")) request_window_close(window);
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu(label("Analysis").c_str())) {
@@ -1008,6 +1105,7 @@ struct Desktop::Impl {
                 try {
                     setup.emplace(configuration);
                     show_setup = true;
+                    if (!runtime.model_hub.total && runtime.model_hub.error.empty()) refresh_model_hub();
                 } catch (const std::exception& failure) {
                     error = failure.what();
                 }
@@ -1461,7 +1559,7 @@ struct Desktop::Impl {
         settings_feedback = tr("Downloading and verifying model files");
         start(Job::configure, [config = std::move(config), profiles = std::move(profiles)]() mutable {
             for (const auto& id : profiles) install_model(config, id);
-            WorkspaceEngine updated(config);
+            WorkspaceEngine updated(config, query_model_hub(config));
             save_config(config);
             return Reconfigured{std::move(config), std::move(updated)};
         });
@@ -1589,7 +1687,7 @@ struct Desktop::Impl {
             cyui::space(6);
             if (cyui::beginProperties("##about", 110)) {
                 cyui::property(tr("Version").c_str());
-                ImGui::TextUnformatted("0.1.0");
+                ImGui::TextUnformatted(CYIMAGELAB_VERSION);
                 cyui::property(tr("License").c_str());
                 ImGui::TextUnformatted("MIT");
                 cyui::endProperties();
@@ -1604,8 +1702,7 @@ struct Desktop::Impl {
             cyui::endModal();
         }
         if (show_setup && setup) {
-            if (auto request = setup->draw(&show_setup, runtime, availability, busy(),
-                                           job == Job::configure ? settings_feedback : std::string_view{})) {
+            if (auto request = setup->draw(&show_setup, runtime, availability, busy(), settings_feedback)) {
                 if (!request->download_profiles.empty()) download_models(std::move(request->download_profiles));
                 if (request->finished) finish_setup();
                 if (request->open_settings) open_settings();
@@ -1625,7 +1722,8 @@ struct Desktop::Impl {
             cyui::endModal();
         }
         if (show_configuration && settings) {
-            if (auto request = settings->draw(&show_configuration, busy(), settings_feedback, runtime)) {
+            if (auto request = settings->draw(&show_configuration, busy(), settings_feedback, runtime,
+                                              model_refresh.valid())) {
                 apply_settings(std::move(*request));
             }
             if (!show_configuration && job != Job::configure) settings.reset();
@@ -1634,6 +1732,7 @@ struct Desktop::Impl {
 
     void draw() {
         poll();
+        poll_model_hub();
         availability = task_availability(runtime);
         shortcuts();
         menu();
@@ -1676,7 +1775,7 @@ struct Desktop::Impl {
     }
 };
 
-Desktop::Desktop(HWND window, ID3D11Device* device, const AppConfig& config, Installer& installer,
+Desktop::Desktop(NativeWindow window, NativeRenderer* device, const AppConfig& config, Installer& installer,
                  std::optional<Installer::Reply> startup, std::string updated_from)
     : impl_(std::make_unique<Impl>(window, device, config, installer, std::move(startup), std::move(updated_from))) {}
 Desktop::~Desktop() = default;

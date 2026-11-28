@@ -430,6 +430,22 @@ void test_adapters() {
 }
 
 #ifdef _WIN32
+void test_long_image_path(const std::filesystem::path& work) {
+    auto directory = work;
+    while (directory.native().size() < 280) directory /= "portable-workspace-component";
+    auto extended = std::filesystem::path(L"\\\\?\\" + directory.native());
+    std::filesystem::create_directories(extended);
+    const auto filename = std::filesystem::path(std::u8string(u8"image référence.png"));
+    const auto bytes = png();
+    { std::ofstream file(extended / filename, std::ios::binary);
+      file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())); }
+    const auto image = Image::open(directory / filename);
+    require(image.digest() == sha256(bytes), "Read images from a relocated portable workspace beyond MAX_PATH.");
+    const auto expected_name = filename.u8string();
+    require(image.name() == std::string(expected_name.begin(), expected_name.end()), "Preserve UTF-8 filenames in long-path reports.");
+    std::filesystem::remove_all(std::filesystem::path(L"\\\\?\\" + work.native()));
+}
+
 void test_native(const std::filesystem::path& executable) {
     const auto runner = native_process_runner();
     const std::array<std::uint8_t, 5> bytes{0, 13, 10, 26, 255};
@@ -477,8 +493,13 @@ int main(int argc, char** argv) {
         test_models(work);
         test_vision(work);
         test_adapters();
+#ifdef CYIMAGELAB_TEST_CURL
+        const auto fetch = native_https_fetcher();
+        expect(ErrorCode::invalid_argument, [&] { fetch("http://127.0.0.1/model", [](auto) {}); });
+#endif
 #ifdef _WIN32
         test_native(std::filesystem::absolute(argv[0]));
+        test_long_image_path(work);
 #endif
         std::filesystem::remove_all(work);
         return 0;

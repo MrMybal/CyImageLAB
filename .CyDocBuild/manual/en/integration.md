@@ -3,8 +3,10 @@ id: integration
 title: C++ integration and MCP
 description: Embed the C++20 engine or run local reports through CyToolsCore.
 section: Integration
-order: 3
-revision: 1
+order: 10
+previous:
+next:
+revision: 2
 ---
 
 ## Embed the library {#library}
@@ -29,3 +31,9 @@ Configure your MCP client to start `CyImageLabMCP.exe` with the `mcp` argument. 
 ```
 
 Poll `cy_get_job` with the returned job ID. Use `cy_export_job` to retain the JSON file when the analysis completes, then call `cy_finish_task` to release the task files.
+
+```diagram
+{"type":"sequence","title":"Keep the report before releasing a task","description":"The client waits for the analysis to complete, exports its report, then releases the task files.","actors":[{"id":"client","label":"MCP client"},{"id":"worker","label":"CyImageLab MCP"}],"messages":[{"from":"client","to":"worker","label":"op_analyze_image"},{"from":"worker","to":"client","label":"Job ID","reply":true},{"from":"client","to":"worker","label":"cy_get_job (until complete)"},{"from":"client","to":"worker","label":"cy_export_job"},{"from":"worker","to":"client","label":"JSON report","reply":true},{"from":"client","to":"worker","label":"cy_finish_task"}]}
+```
+
+`--stdio IMAGE [REFERENCE]` fixes the input paths at startup; the caller supplies only tasks and frame. Manual tools and binary-range exports are available in the workbench and C++ engine. The MCP analysis operation covers its declared tasks. If a call fails, check [MCP diagnostics](doc:troubleshooting#mcp).

@@ -8,17 +8,19 @@
     <td width="400" align="center" valign="middle"><strong>Analyse forensique d’images</strong></td>
     <td width="300" align="right" valign="top">
       <p><sub>Licence de l’application et de la bibliothèque</sub><br><a href="LICENSE"><strong>MIT</strong></a></p>
-      <p><sub>Version source</sub><br><a href="VERSION.fr.md"><strong>0.1.0</strong></a><br>Première version</p>
-      <p><sub>Application de bureau</sub><br>Windows x64</p>
+      <p><sub>Version source</sub><br><a href="VERSION.fr.md"><strong>0.2.1</strong></a><br>Mise à jour de l’atelier</p>
+      <p><sub>Applications de bureau</sub><br>Windows x64 · Linux x64</p>
     </td>
   </tr>
 </table>
 
 # CyImageLab
 
-CyImageLab fournit un moteur C++20 d’analyse forensique d’images et un atelier Windows. Examinez les octets et pixels d’origine, lancez vos propres mesures et exportez des rapports structurés. Intégrez le moteur dans une autre application ou ajoutez les panneaux CyUI facultatifs.
+CyImageLab fournit un moteur C++20 d’analyse forensique d’images et un atelier Windows/Linux. Examinez les octets et pixels d’origine, lancez vos propres mesures et exportez des rapports structurés. Intégrez le moteur dans une autre application ou ajoutez les panneaux CyUI facultatifs.
 
 [![CyImageLab examine un bloc texte d’origine dans un fichier PNG](.CyDocBuild/assets/png-structure.png)](.CyDocBuild/assets/png-structure.png)
+
+*Octets d’origine d’un PNG de démonstration, affichés dans une ancienne disposition de l’atelier.*
 
 ## Fonctionnalités
 
@@ -29,9 +31,22 @@ CyImageLab fournit un moteur C++20 d’analyse forensique d’images et un ateli
 
 Les [notes de version](VERSION.fr.md) décrivent les limites de cette version. Ouvrez `Documentation/Documentation.html` depuis le dépôt local pour consulter le [manuel hors ligne en français](Documentation/Documentation.html#/fr/overview). Dans l’application, choisissez **Aide → Manuel utilisateur** ou appuyez sur **F1**.
 
+- [Première analyse et résultats attendus](Documentation/Documentation.html#/fr/overview/first-analysis)
+- [Comparer les images et examiner les détails](Documentation/Documentation.html#/fr/investigation/compare-reference)
+- [Conserver une enquête et choisir un export](Documentation/Documentation.html#/fr/case-reports/exports)
+- [Résoudre un problème](Documentation/Documentation.html#/fr/troubleshooting)
+
+Le manuel complet anglais et français utilise CyDoc 0.2.0 et s’ouvre directement depuis les fichiers locaux. Distribuez le dossier `Documentation` entier avec l’application.
+
 ---
 
 ## Installation et compilation
+
+Téléchargez la [release 0.2.1](https://github.com/MrMybal/CyImageLAB/releases/tag/v0.2.1). Linux propose aussi un `.deb`, à installer avec `sudo apt install ./CyImageLab-0.2.1-linux-x64.deb`. CyInstaller utilise le mode GitHub HTTPS/SHA-256 sans signature de l’éditeur. Ce dépôt privé demande une connexion GitHub pour les téléchargements manuels ; les mises à jour en ligne nécessitent des assets lisibles sans authentification. Les installations 0.1.0 Ed25519 doivent suivre la [migration hors ligne](Documentation/Documentation.html#/fr/troubleshooting/update-migration).
+
+Windows x64 : lancez `CyImageLab-0.2.1-win-x64-setup.exe`, ou extrayez `CyImageLab-0.2.1-win-x64-portable.zip` puis ouvrez `bin/CyImageLab.exe`.
+
+Linux x64 : rendez `CyImageLab-0.2.1-linux-x64-setup.run` exécutable et lancez-le, ou extrayez `CyImageLab-0.2.1-linux-x64-portable.zip` puis ouvrez `bin/CyImageLab`. Cette compilation cible Ubuntu 24.04 ou un système compatible avec glibc 2.39+, SDL2, OpenGL, le chargeur Vulkan, Zenity et libcurl. Un environnement Python privé est inclus ; le README du paquet liste ses dépendances système. Les copies portables conservent les réglages et le cache dans `UserData` ; leur `CyInstallerUpdate` intégré gère les mises à jour de cette copie.
 
 Compilez la bibliothèque avec un compilateur C++20 et CMake 3.21 ou ultérieur. Sous Windows, exécutez ces commandes depuis un terminal développeur Visual Studio avec Ninja.
 
@@ -50,6 +65,8 @@ target_link_libraries(my_app PRIVATE CyImageLab::CyImageLab)
 ```
 
 - [Compiler l’atelier Windows et configurer MCP](app/README.md)
+- [Compiler l’atelier Linux](app/README.md#compiler-sous-linux)
+- [Installer ou empaqueter l’atelier Windows avec CyInstaller](app/README.md#installation-windows-avec-cyinstaller)
 - [Intégrer les panneaux CyUI](ui/README.md)
 - [Référence détaillée de la bibliothèque](LIBRARY.fr.md)
 

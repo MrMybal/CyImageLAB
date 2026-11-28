@@ -2,12 +2,14 @@
 
 `CyImageLab::UI` est un module C++20 à intégrer dans l’interface d’une application. Il fournit un espace d’analyse complet et deux composants utilisables seuls, la visionneuse et le navigateur de rapports. Le moteur `CyImageLab::CyImageLab` se configure et se compile indépendamment de cette cible.
 
+Consulter aussi le [manuel français](../Documentation/Documentation.html#/fr/forensics/maps), le [manuel anglais](../Documentation/Documentation.html#/en/forensics/maps) et le [parcours de comparaison](../Documentation/Documentation.html#/fr/investigation/compare-reference) pour le fonctionnement de la visionneuse. L’[intégration C++ et MCP](../Documentation/Documentation.html#/fr/integration/library) reste distincte de l’utilisation des outils.
+
 ## Intégrer le module
 
 Dans le CMake de l’application, configurer CyUI avec le module `Canvas` et la cible Dear ImGui employée par le moteur de rendu de l’application. Le module accepte aussi la copie d’ImGui intégrée à CyUI lorsqu’aucune cible ImGui n’est fournie.
 
 ~~~cmake
-find_package(CyImageLab 0.1.0 CONFIG REQUIRED)
+find_package(CyImageLab 0.2.1 CONFIG REQUIRED)
 
 set(CYUI_IMGUI_TARGET my_app_imgui)
 set(CYUI_MODULES Canvas)

@@ -71,7 +71,7 @@ public:
         check(set_(handle.get(), CURLOPT_CONNECTTIMEOUT, 15L));
         check(set_(handle.get(), CURLOPT_LOW_SPEED_LIMIT, 1L));
         check(set_(handle.get(), CURLOPT_LOW_SPEED_TIME, 30L));
-        check(set_(handle.get(), CURLOPT_USERAGENT, "CyImageLab/0.1"));
+        check(set_(handle.get(), CURLOPT_USERAGENT, "CyImageLab/0.2.1"));
         check(set_(handle.get(), CURLOPT_WRITEFUNCTION, &receive));
         check(set_(handle.get(), CURLOPT_WRITEDATA, &download));
         if (!ca_bundle.empty()) check(set_(handle.get(), CURLOPT_CAINFO, ca_bundle.c_str()));

@@ -1,0 +1,3 @@
+# Preserve the exact vendor sources and upstream license formatting.
+third_party/imgui-linux/* text eol=lf -whitespace
+third_party/zxing/LICENSE text eol=lf -whitespace

@@ -18,11 +18,12 @@ class SharedLibrary {
 public:
     explicit SharedLibrary(const std::filesystem::path& path) {
         if (path.empty()) throw Error(ErrorCode::invalid_argument, "A shared library path is required.");
-        const auto absolute = std::filesystem::absolute(path);
 #ifdef _WIN32
+        const auto absolute = std::filesystem::absolute(path);
         handle_ = LoadLibraryExW(absolute.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 #else
-        handle_ = dlopen(absolute.c_str(), RTLD_NOW | RTLD_LOCAL);
+        const auto library = path.has_parent_path() ? std::filesystem::absolute(path) : path;
+        handle_ = dlopen(library.c_str(), RTLD_NOW | RTLD_LOCAL);
 #endif
         if (!handle_) throw Error(ErrorCode::unavailable, "Cannot load the configured shared library.");
     }

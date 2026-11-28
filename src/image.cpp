@@ -112,7 +112,18 @@ Image::Image(std::vector<std::uint8_t> bytes, std::string name, Limits limits)
 }
 
 Image Image::open(const std::filesystem::path& path, Limits limits) {
+#ifdef _WIN32
+    auto file_path = path;
+    // Private MCP snapshots can exceed MAX_PATH after moving a portable installation.
+    // Use the extended form locally without changing the name exposed in reports.
+    auto absolute = std::filesystem::absolute(path).lexically_normal().make_preferred().native();
+    if (absolute.size() >= 248 && !absolute.starts_with(L"\\\\?\\")) {
+        file_path = absolute.starts_with(L"\\\\") ? L"\\\\?\\UNC\\" + absolute.substr(2) : L"\\\\?\\" + absolute;
+    }
+    std::ifstream file(file_path, std::ios::binary | std::ios::ate);
+#else
     std::ifstream file(path, std::ios::binary | std::ios::ate);
+#endif
     if (!file) throw Error(ErrorCode::io, "Cannot open the image file.");
     const auto length = file.tellg();
     if (length < 0) throw Error(ErrorCode::io, "Cannot determine the image file size.");

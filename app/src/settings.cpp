@@ -2,6 +2,8 @@
 
 #include <cyui/Core.h>
 
+#include "platform.hpp"
+
 #include <algorithm>
 #include <cstdio>
 
@@ -80,7 +82,17 @@ void register_settings_translations() {
         {"settings.Forensic signals", "Signaux forensiques"}, {"settings.JPEG manipulation", "Retouches JPEG"},
         {"settings.Watermark Anything detection", "Détection Watermark Anything"}, {"settings.Source regions", "Zones de sources"},
         {"settings.Optional segmentation refinement", "Affinage facultatif des masques"},
-        {"settings.Model cache", "Dossier des modèles"}, {"settings.Device", "Périphérique"}, {"settings.SAM 2 refiner", "Affinage SAM 2"},
+        {"settings.Model cache", "Ancien cache local"}, {"settings.Device", "Périphérique"}, {"settings.SAM 2 refiner", "Affinage SAM 2"},
+        {"settings.CyModelHub service", "Exécutable du service CyModelHub"},
+        {"settings.Refresh CyModelHub catalogue", "Actualiser le catalogue CyModelHub"},
+        {"settings.Reading CyModelHub catalogue", "Lecture du catalogue CyModelHub"},
+        {"settings.CyModelHub catalogue", "Catalogue CyModelHub"},
+        {"settings.Download CyModelHub", "Télécharger CyModelHub"},
+        {"settings.CyModelHub is unavailable.", "Le service CyModelHub est indisponible."},
+        {"settings.Shared files ready", "Fichiers partagés prêts"},
+        {"settings.Model installation in progress", "Installation en cours"},
+        {"settings.Model needs verification", "Vérification requise"},
+        {"settings.Incompatible or ambiguous model", "Modèle incompatible ou ambigu"},
         {"settings.Python", "Interpréteur Python"}, {"settings.OCR languages", "Langues OCR"},
         {"settings.Shader language", "Langage des shaders"},
         {"settings.Save settings", "Enregistrer les réglages"}, {"settings.Close", "Fermer"},
@@ -100,12 +112,22 @@ std::vector<ui::TaskAvailability> task_availability(const WorkspaceEngine& runti
     return result;
 }
 
-Settings::Settings(const AppConfig& config) : original_(config),
+void draw_model_hub_status(const ModelHubCatalog& hub) {
+    if (hub.total) cyui::textDim("CyModelHub · %zu", *hub.total);
+    if (!hub.error.empty()) {
+        if (!hub.total) cyui::callout(cyui::Tone::warning, tr("CyModelHub is unavailable.").c_str());
+        ImGui::TextWrapped("%s", hub.error.c_str());
+        if (cyui::linkText(tr("Download CyModelHub").c_str()))
+            (void)open_external(std::string_view(model_hub_setup_url));
+    }
+}
+
+Settings::Settings(const AppConfig& config, const ModelHubCatalog& hub) : original_(config),
     paths_{PathEntry{"python", "Python"}, PathEntry{"model_cache", "Model cache"},
            PathEntry{"c2patool", "c2patool"}, PathEntry{"tesseract", "Tesseract"},
            PathEntry{"exiftool", "ExifTool"}, PathEntry{"imagemagick", "ImageMagick"},
            PathEntry{"ocr_languages", "OCR languages"}, PathEntry{"glslang", "glslang (GPU)"},
-           PathEntry{"shader_language", "Shader language"}} {
+           PathEntry{"shader_language", "Shader language"}, PathEntry{"cymodelhub_service", "CyModelHub service"}} {
     for (auto& entry : paths_) entry.overflow = !copy_field(entry.value, text_value(config.data, entry.key));
     const auto discover = [&](std::size_t index, const char* executable) {
         try { paths_[index].discovered = path_utf8(tool_path(config, paths_[index].key, executable)); }
@@ -119,6 +141,7 @@ Settings::Settings(const AppConfig& config) : original_(config),
     paths_[1].discovered = path_utf8(cache_directory(config));
     paths_[6].discovered = "eng";
     paths_[8].discovered = "glsl";
+    paths_[9].discovered = "CYMODELHUB_SERVICE";
     device_overflow_ = !copy_field(device_, text_value(config.data, "device", "cpu"));
     const auto selected = list_value(config.data, "model_profiles");
     try {
@@ -128,7 +151,7 @@ Settings::Settings(const AppConfig& config) : original_(config),
                 ? text_value(config.data, "sam_refiner") == profile.id
                 : config.data.contains("model_profiles")
                 ? std::ranges::find(selected, profile.id) != selected.end()
-                : present && (profile.backend == LocalModelBackend::dda || profile.backend == LocalModelBackend::univfd
+                : (hub.ready(profile.id) || present) && (profile.backend == LocalModelBackend::dda || profile.backend == LocalModelBackend::univfd
                               || profile.backend == LocalModelBackend::florence2);
             profiles_.push_back({std::move(profile), active, present});
         }
@@ -159,9 +182,18 @@ AppConfig Settings::edited_config() const {
 }
 
 std::optional<SettingsRequest> Settings::draw(bool* open, bool busy, std::string_view feedback,
-                                                const WorkspaceEngine& runtime) {
+                                                const WorkspaceEngine& runtime, bool refreshing_models) {
     const auto width = std::min(635.0f, ImGui::GetMainViewport()->WorkSize.x / cyui::dp(1.0f) - 20.0f);
     if (!cyui::beginModal(label("Analysis settings").c_str(), open, width)) return {};
+    if (!original_.data.contains("model_profiles")) {
+        for (auto& profile : profiles_) {
+            if (profile.edited || profile.model.backend == LocalModelBackend::sam2) continue;
+            const auto backend = profile.model.backend;
+            const bool automatic = backend == LocalModelBackend::dda || backend == LocalModelBackend::univfd ||
+                                   backend == LocalModelBackend::florence2;
+            profile.active = automatic && (profile.present || runtime.model_hub.ready(profile.model.id));
+        }
+    }
     std::optional<SettingsRequest> request;
     if (!feedback.empty()) cyui::callout(cyui::Tone::info, std::string(feedback).c_str());
     const auto path = [](PathEntry& entry) {
@@ -193,23 +225,41 @@ std::optional<SettingsRequest> Settings::draw(bool* open, bool busy, std::string
                 if (cyui::beginProperties("##runtime")) {
                     path(paths_[0]);
                     path(paths_[1]);
+                    path(paths_[9]);
                     cyui::property(tr("Device").c_str());
                     ImGui::SetNextItemWidth(-1);
                     ImGui::InputTextWithHint("##device", "cpu, cuda, cuda:0", device_.data(), device_.size());
                     cyui::endProperties();
                 }
                 ImGui::TextWrapped("%s", tr("Python dependencies are required for local models.").c_str());
+                draw_model_hub_status(runtime.model_hub);
+                if (refreshing_models) {
+                    cyui::textDim("%s", tr("Reading CyModelHub catalogue").c_str());
+                } else if (cyui::button(label("Refresh CyModelHub catalogue").c_str())) {
+                    request = SettingsRequest{original_, {}, true};
+                }
+                if (!runtime.model_hub.names.empty() && ImGui::CollapsingHeader(label("CyModelHub catalogue").c_str())) {
+                    for (const auto& name : runtime.model_hub.names) ImGui::BulletText("%s", name.c_str());
+                }
                 if (!catalog_issue_.empty()) cyui::callout(cyui::Tone::error, catalog_issue_.c_str());
                 for (auto& profile : profiles_) {
                     const cyui::ScopedID scope(profile.model.id.c_str());
-                    ImGui::Checkbox(profile.model.id.c_str(), &profile.active);
+                    if (ImGui::Checkbox(profile.model.id.c_str(), &profile.active)) profile.edited = true;
                     ImGui::SameLine();
                     cyui::textDim("%s", tr(model_purpose(profile.model.backend)).c_str());
                     std::uint64_t bytes = 0;
                     for (const auto& artifact : profile.model.artifacts) bytes += artifact.size;
-                    const auto present = profile.present ? "Files present" : "Files missing";
-                    cyui::textDim("%s · %.0f MiB", tr(present).c_str(), static_cast<double>(bytes) / (1024 * 1024));
-                    if (!profile.present) {
+                    const bool shared = runtime.model_hub.ready(profile.model.id);
+                    const auto found = runtime.model_hub.profiles.find(profile.model.id);
+                    const auto status = found == runtime.model_hub.profiles.end() ? "" : found->second.status;
+                    const auto info = shared ? "Shared files ready" : profile.present ? "Files present"
+                        : status == "installing" ? "Model installation in progress"
+                        : status == "unverified" ? "Model needs verification"
+                        : status == "incompatible" || status == "ambiguous" ? "Incompatible or ambiguous model" : "Files missing";
+                    cyui::textDim("%s · %.0f MiB", tr(info).c_str(), static_cast<double>(bytes) / (1024 * 1024));
+                    if (shared && ImGui::IsItemHovered())
+                        cyui::tooltip(path_utf8(found->second.files.front().parent_path()).c_str());
+                    if (!profile.present && !shared) {
                         ImGui::SameLine();
                         if (cyui::button(label("Download and enable").c_str())) {
                             profile.active = true;
@@ -226,7 +276,7 @@ std::optional<SettingsRequest> Settings::draw(bool* open, bool busy, std::string
             const cyui::ScopedDisabled disabled(busy);
             ImGui::TextWrapped("%s", tr("Secondary components may need to be installed first.").c_str());
             if (cyui::beginProperties("##tools")) {
-                for (std::size_t i = 2; i < paths_.size(); ++i) path(paths_[i]);
+                for (std::size_t i = 2; i < 9; ++i) path(paths_[i]);
                 cyui::endProperties();
             }
             cyui::textDim("%s", path_utf8(original_.config_file).c_str());

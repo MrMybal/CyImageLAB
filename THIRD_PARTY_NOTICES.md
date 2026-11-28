@@ -9,14 +9,17 @@
 | [Meta PDQ](https://github.com/meta/ThreatExchange/tree/9f627fb1d6d2a4a26c9b5ee1d6ca5e5ccc8e06a2/pdq) | 9f627fb1d6d2a4a26c9b5ee1d6ca5e5ccc8e06a2 | [BSD 3-Clause](third_party/threatexchange/LICENSE) |
 | [Watermark Anything detection architecture](https://github.com/facebookresearch/watermark-anything/tree/2c08af04d037d5667c02f6ddebbda9ff04581c3e) | 2c08af04d037d5667c02f6ddebbda9ff04581c3e | [MIT](workers/region_models/wam/LICENSE) |
 | [SAFIRE architecture](https://github.com/mjkwon2021/SAFIRE/tree/ec2af6af8c789fb6359493a3e352f89c6fd8107f) | ec2af6af8c789fb6359493a3e352f89c6fd8107f | [Apache 2.0](workers/region_models/safire/LICENSE), including the adapted Meta Segment Anything components |
-| [CyDoc offline reader](https://github.com/MrMybal/CyDoc) | 0.1.0 | MIT. The reader is shipped in `Documentation`. |
+| [CyDoc offline reader](https://github.com/MrMybal/CyDoc) | 0.2.0 (`9837f81`) | MIT. The reader is shipped in `Documentation`. |
 
 Optional integrations are provided by the application or installed separately.
 
 | Integration | License |
 | --- | --- |
 | CyUI | MIT. The desktop package includes CyUI and Dear ImGui license notices. |
+| [Dear ImGui SDL2/OpenGL3 backends](third_party/imgui-linux/README.md) | MIT. Linux desktop backend sources match the CyUI-bundled ImGui revision; the notice is supplied with the application. |
+| [SDL2](https://github.com/libsdl-org/SDL/tree/release-2.30.0) | zlib. System runtime dependency of the Linux desktop build. |
 | [CyToolsCore](https://github.com/MrMybal/CyToolsCore) | MIT. The desktop package includes the Core, native SDK and model-hub client notices in `LICENCES`. |
+| [CyModelHub C++ client](https://github.com/MrMybal/CyModelHub) | MIT. CyImageLab links the client library and distributes its notice in `LICENCES`. |
 | [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp/blob/master/LICENSE) | Apache 2.0 |
 | [ImageMagick](https://imagemagick.org/license/) | ImageMagick License |
 | [ExifTool](https://github.com/ExifTool/exiftool#copyright-and-license) | Perl Artistic License or GPL |

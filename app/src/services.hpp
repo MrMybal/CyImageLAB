@@ -1,5 +1,7 @@
 #pragma once
 
+#include "model_hub.hpp"
+
 #include <cyimagelab/cyimagelab.hpp>
 #include <cyimagelab/gpu.hpp>
 #include <cyimagelab/vision.hpp>
@@ -31,7 +33,7 @@ void save_config(const AppConfig&);
 
 class WorkspaceEngine {
 public:
-    explicit WorkspaceEngine(const AppConfig&);
+    explicit WorkspaceEngine(const AppConfig&, ModelHubCatalog = {});
 
     Engine engine;
     std::optional<ModelStore> model_store;
@@ -41,6 +43,7 @@ public:
     std::optional<ShaderCompiler> shader_compiler;
     ShaderLanguage shader_language = ShaderLanguage::glsl;
     std::vector<std::string> diagnostics;
+    ModelHubCatalog model_hub;
 };
 
 [[nodiscard]] std::shared_ptr<const Decoder> make_wic_decoder();
@@ -49,7 +52,7 @@ public:
 // Writes an RGBA8 image as PNG, replacing the file only once it is complete.
 void save_png(const std::filesystem::path&, std::size_t width, std::size_t height, std::span<const std::uint8_t> rgba);
 void save_report(const std::filesystem::path& path, const Report& report, bool include_map_values);
+void save_file_bytes(const std::filesystem::path&, std::string_view);
 void save_byte_range(const std::filesystem::path&, const Image&, ByteRange);
-void install_model(const AppConfig&, std::string_view id);
 
 } // namespace cyimagelab::app

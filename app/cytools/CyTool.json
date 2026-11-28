@@ -7,11 +7,14 @@
   "description": "Analyser les images locales et produire des rapports forensiques.",
   "vendor": "Cyberalien",
   "author": "Cyberalien",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "executable": "CyImageLabMCP.exe",
   "categories": ["image", "forensics"],
   "capabilities": ["jobs", "multi-client", "cancellation"],
-  "platforms": [{"os": "Windows", "architecture": "x64", "status": "Supported", "computeBackends": ["CPU"]}],
+  "platforms": [
+    {"os": "Windows", "architecture": "x64", "status": "Supported", "computeBackends": ["CPU"]},
+    {"os": "Linux", "architecture": "x64", "status": "Supported", "computeBackends": ["CPU"]}
+  ],
   "interfaces": ["CLI", "JSONL", "HTTP", "MCP"],
   "concurrency": {"policy": "Sequential", "maxWorkers": 1},
   "operations": [

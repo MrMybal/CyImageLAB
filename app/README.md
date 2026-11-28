@@ -2,12 +2,14 @@
 
 `CyImageLab.exe` ouvre les images et les références, lance les analyses en arrière-plan et affiche les rapports, cartes et annotations avec le module CyUI. L’application accepte aussi un fichier en argument ou par glisser-déposer.
 
+Le [manuel utilisateur en français](../Documentation/Documentation.html#/fr/overview) et son [édition anglaise](../Documentation/Documentation.html#/en/overview) couvrent la [première analyse](../Documentation/Documentation.html#/fr/overview/first-analysis), les [tutoriels de comparaison](../Documentation/Documentation.html#/fr/investigation/compare-reference), les [enquêtes et rapports](../Documentation/Documentation.html#/fr/case-reports/exports) et le [dépannage](../Documentation/Documentation.html#/fr/troubleshooting). Le lecteur CyDoc 0.2.0 fonctionne hors ligne ; distribuer son dossier `Documentation` entier. **F1** l’ouvre dans la langue de l’application.
+
 La fenêtre suit le déroulé d’une enquête. La barre supérieure rappelle le fichier ouvert et sa référence, et porte le bouton **Analyser (F5)** et le choix des **Analyses** à lancer. La barre latérale donne accès aux pages et aux outils manuels. **Aide → Raccourcis clavier** liste les raccourcis.
 
 - **Vue d’ensemble** (Ctrl+1) accueille l’utilisateur sans image, avec les fichiers récents. Avec une image, elle réunit l’aperçu, l’état de l’analyse et ses points d’attention, l’origine C2PA et les scores des détecteurs IA, la fiche du fichier (format, dimensions, canaux, SHA-256 copiable) et le résumé de sa structure. Les points d’attention sont regroupés par analyseur, car leurs scores n’ont pas la même échelle. Chacun ouvre directement le constat correspondant dans Investigation. Une déclaration C2PA de génération ou de retouche suppose une validation `Valid` ou `Trusted`. Les scores DDA et UnivFD sont des scores bruts : le résumé met en évidence les valeurs à partir de 0,70 et signale une divergence si un autre détecteur est à 0,30 ou moins.
 - **Investigation** (Ctrl+2) présente trois volets redimensionnables : les résultats regroupés par sujet avec leur statut, la visionneuse, puis l’inspecteur du résultat choisi (interprétation, cartes, onglets Constats, Champs et Fichier). Un clic droit sur un champ copie sa valeur.
 - La visionneuse propose **Image**, **Carte**, **Superposition**, **Référence** et **Comparer**, le zoom (−, +, 1:1, ajuster) et l’opacité de la superposition. **Comparer** confronte l’image à la référence ou à la carte, côte à côte avec un zoom synchronisé, avec un rideau à faire glisser ou en clignotement. Tous les constats localisés sont encadrés, et les paires de blocs répétés sont reliées par un trait. Sous l’image, une bande affiche la position et les valeurs du pixel survolé, la légende de la carte et la valeur de la cellule. Les cartes de capteur, de compression et les statistiques par tuile suivent leurs positions originales. Le spectre peut se superposer pour une comparaison visuelle.
-- **Structure du fichier** (Ctrl+3) affiche les blocs PNG, JPEG, WebP et GIF dans un tableau filtrable avec leur adresse et leur taille. La fiche du bloc indique son rôle, son CRC et ses champs décodés. L’explorateur va à une adresse décimale ou hexadécimale, affiche les octets en hexadécimal et en texte imprimable, et exporte un bloc ou la plage affichée en `.bin`. Sur un autre format, l’explorateur d’octets reste accessible.
+- **Structure du fichier** (Ctrl+3) affiche les blocs PNG, JPEG, WebP et GIF dans un tableau filtrable avec leur adresse et leur taille. La fiche du bloc indique son rôle, son CRC et ses champs décodés. HexView surligne le bloc choisi dans le fichier, avec des adresses absolues. Saisir une adresse en décimal ou avec le préfixe `0x`, puis choisir **Aller**. Les exports `.bin` portent sur le bloc, la plage affichée ou une sélection d’octets. L’explorateur reste accessible pour les autres formats.
 - Les **outils manuels** (Ctrl+4) sont rangés par famille : indices de retouche, données cachées, traitement d’image et analyseurs locaux. Chaque outil présente ses paramètres à gauche, puis sa carte et ses constats à droite. La différence pixel à pixel demande une référence de mêmes dimensions. Le GPU peut être choisi pour les cartes compatibles.
 - **Filtres d’examen** (famille Traitement d’image) enchaîne des filtres réglables, appliqués de haut en bas : niveaux, luminosité et contraste, inversion, égalisation globale ou adaptative (CLAHE), isolation d’un canal RVB, YCbCr, TSV ou Lab, contours (Sobel, Scharr, Prewitt, Laplacien), gradient de luminance, flou gaussien, médiane, extraction du bruit, accentuation, composantes principales, fausses couleurs, isohélie et seuil. Des préréglages servent de point de départ. Le résultat se recalcule en arrière-plan à chaque réglage, sur un aperçu limité à 4096 pixels de côté, avec son histogramme. La visionneuse compare l’image traitée à l’original en côte à côte, rideau ou clignotement. **Exporter l’image traitée (PNG)** recalcule en pleine résolution et note la chaîne dans le journal du dossier.
 - **Shader personnalisé** exécute sur le GPU un shader de calcul écrit en GLSL ou en HLSL. Le code définit `process(p)`, qui renvoie la couleur RVBA du pixel `p` ; `load(p)`, `luma(c)`, `image_width()` et `image_height()` sont fournis. Chaque ligne `// @param nom minimum maximum défaut` crée un curseur : le déplacer relance le shader sans recompilation. Des modèles sont fournis (contours de Sobel, niveaux, résidu de bruit, amplification des couleurs, grille JPEG 8×8, inversion). Les erreurs du compilateur indiquent la ligne du code saisi. Le shader peut aussi s’appliquer après la chaîne de filtres. Il demande Vulkan et le chemin de `glslang` dans les réglages. Le rapport HTML reprend l’image traitée, sa description et le code du shader.
@@ -20,7 +22,11 @@ La fenêtre suit le déroulé d’une enquête. La barre supérieure rappelle le
 ## Compiler sous Windows
 
 Depuis un terminal développeur Visual Studio avec CMake 3.24 ou supérieur et Ninja.
-Définissez `CYTOOLS_SOURCE_DIR` et `CYUI_SOURCE_DIR` vers vos copies de CyToolsCore et CyUI. Préparez l’environnement Python de CyToolsCore et placez sa dépendance de compilation CyMCPSDK à côté de son dépôt ou indiquez-la au script avec `--core-sdk-source`.
+Définissez `CYUI_SOURCE_DIR` vers une copie locale de [CyUI 1.3.0](https://github.com/MrMybal/CyUI/tree/1e9ed1f5fb6981fb54644184766c44a3cb93691e), à la révision `1e9ed1f5fb6981fb54644184766c44a3cb93691e`. Utilisez un nouveau dossier de compilation lorsque vous changez de copie de CyUI pour que CMake sélectionne aussi le backend Dear ImGui de cette copie.
+
+Définissez `CYTOOLS_SOURCE_DIR` vers votre copie de CyToolsCore. Préparez son environnement Python et placez sa dépendance de compilation CyMCPSDK à côté de son dépôt ou indiquez-la au script avec `--core-sdk-source`.
+
+La cible de bureau lie le client C++20 de CyModelHub. `CYIMAGELAB_CYMODELHUB_SOURCE_DIR` permet de choisir une copie locale. Sans copie locale, CMake récupère la révision [`bda477b`](https://github.com/MrMybal/CyModelHub/commit/bda477b76f563fef6b02213fe630a87530399c9f). Installez séparément le [service CyModelHub pour Windows x64](https://github.com/MrMybal/CyModelHub/releases/latest).
 
 ~~~powershell
 & "$env:CYTOOLS_SOURCE_DIR/.venv/Scripts/python.exe" app/cytools/build_vision_core.py `
@@ -41,6 +47,40 @@ cmake --install out/desktop --prefix out/desktop-install --component CyImageLabA
 Conserver `CyImageLab-data` et `Documentation` à côté des exécutables. Ouvrir le manuel avec **Aide → Manuel utilisateur** ou **F1**. Le paquet autonome de base utilise Direct3D 11 et les codecs Windows installés en complément du décodeur du moteur. ImageMagick peut étendre cette couverture. Le support RAW capteur, HEIF, code-barres et GPU suit les options CMake et les dépendances du moteur. Les décodeurs peuvent exposer des frames supplémentaires dans **Affichage → Frame**.
 
 L’option `CYIMAGELAB_BUILD_APP` est désactivée par défaut. Le moteur et le module CyUI peuvent être intégrés séparément. La compilation de l’application utilise le wheel Windows x64 de CyToolsCore `0.14.1+vision.1` et un environnement CPython Windows x64 avec ses dépendances. Le script prépare une copie du commit de référence de CyToolsCore, applique [le correctif de vision](cytools/cytoolscore-vision.patch), puis construit le wheel. CyToolsCore intègre CyMCPSDK pendant cette étape. Une fois le wheel préparé, CMake n’a besoin que de CyToolsCore et de son environnement Python pour ce runtime. `CYIMAGELAB_CYTOOLS_WHEEL` et `CYIMAGELAB_CYTOOLS_PYTHON` définissent leurs emplacements. Le Python privé est livré dans `CyImageLab-data/cytools/runtime`.
+
+## Compiler sous Linux
+
+Utiliser GCC 13 ou ultérieur, CMake 3.24+, Ninja, SDL2, OpenGL et les en-têtes libcurl. Les sources des backends Dear ImGui Linux sont épinglées à la même révision que CyUI. Les options Vulkan et ZXing ajoutent leurs dépendances habituelles. L’application complète, le worker et MCP sont natifs ; le décodage Windows WIC reste propre à Windows.
+
+Préparer un environnement Python 3.11+ avec `build`, `setuptools`, `wheel`, `jsonschema`, `psutil` et leurs dépendances, puis construire le wheel natif depuis les mêmes copies CyToolsCore/CyMCPSDK que sous Windows :
+
+~~~sh
+python app/cytools/build_vision_core.py --source "$CYTOOLS_SOURCE_DIR" \
+  --core-sdk-source "$CYMCP_SOURCE_DIR" --output out/linux-wheels
+cmake -S . -B out/linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCYIMAGELAB_BUILD_APP=ON -DCYIMAGELAB_WITH_CURL=ON \
+  -DCYIMAGELAB_CYUI_SOURCE_DIR="$CYUI_SOURCE_DIR" \
+  -DCYIMAGELAB_CYMODELHUB_SOURCE_DIR="$CYMODELHUB_SOURCE_DIR" \
+  -DCYIMAGELAB_CYTOOLS_PYTHON="$(command -v python)" \
+  -DCYIMAGELAB_CYTOOLS_WHEEL="$PWD/out/linux-wheels/cytools_core-0.14.1+vision.1-py3-none-linux_x86_64.whl"
+cmake --build out/linux
+ctest --test-dir out/linux --output-on-failure
+cmake --install out/linux --prefix out/linux-install --component CyImageLabApp
+~~~
+
+Les tests graphiques Linux utilisent Xvfb. Pour la compilation distribuée, installer les dépendances d’exécution sur Ubuntu 24.04 :
+
+~~~sh
+sudo apt install libsdl2-2.0-0 libgl1 libopengl0 libvulkan1 zenity libcurl4t64 libssl3t64 libffi8 libsqlite3-0 libexpat1 zlib1g libbz2-1.0 liblzma5 libuuid1 libstdc++6
+~~~
+
+Le chargeur Vulkan est requis au démarrage de cette compilation ; les outils GPU demandent aussi un pilote Vulkan. Le runtime Python privé est livré avec l’application ; les poids et les dépendances des modèles d’analyse restent facultatifs.
+
+### Installer ou utiliser le portable Linux
+
+Rendre `CyImageLab-0.2.1-linux-x64-setup.run` exécutable avec `chmod +x`, puis le lancer. Pour le portable, extraire `CyImageLab-0.2.1-linux-x64-portable.zip` avec un outil conservant les permissions Unix, puis démarrer `bin/CyImageLab`. Le paquet cible Ubuntu 24.04 / glibc 2.39+ en x64. Le raccourci du menu des applications est créé par l’installateur.
+
+Les éditions portables Windows et Linux placent leurs réglages, données, cache et journaux sous `UserData`. Leur `_cyinstall` et le lanceur `CyInstallerUpdate` restent avec la copie. Le dossier entier peut être déplacé. Une installation Linux ordinaire utilise `$XDG_CONFIG_HOME/CyImageLab/config.json`, ou `~/.config/CyImageLab/config.json` ; les données MCP utilisent `$XDG_DATA_HOME/CyImageLab/CyToolsCore`, ou `~/.local/share/CyImageLab/CyToolsCore`.
 
 ## Décrire et annoter une image
 
@@ -83,23 +123,24 @@ Les réglages et modèles du profil Windows sont repris automatiquement, y compr
 
 Dans une installation gérée, **Aide → Rechercher des mises à jour** lance une vérification. CyInstaller présente les notes et propose l’installation. CyImageLab demande d’enregistrer l’enquête avant de se fermer et confirme le bon démarrage de la version relancée. CyInstaller peut restaurer la version précédente après plusieurs démarrages sans confirmation.
 
-Le dépôt de distribution actuel est privé. Les mises à jour sont distribuées sous forme de nouveaux installateurs hors ligne signés, à lancer sur l’installation existante. La recherche en ligne réclame des fichiers de release publics et les vérifications automatiques sont désactivées pour ce paquet.
+Le dépôt de distribution actuel est privé. Les fichiers sont téléchargés manuellement depuis la release et contrôlés par SHA-256, en mode GitHub sans signature de l’éditeur. Une installation en mode GitHub peut recevoir un nouvel installateur hors ligne ; pour la 0.1.0 Ed25519, suivez d’abord la procédure de migration conservant les données. La recherche en ligne réclame des fichiers de release accessibles sans authentification et les vérifications automatiques sont désactivées pour ce paquet.
 
 Pour utiliser le ZIP portable, l’extraire dans un nouveau dossier et démarrer `bin/CyImageLab.exe`. Les licences figurent dans `LICENCES`, dans les notices du produit et dans les métadonnées des dépendances Python. Le paquet Visual Studio contient les DLL redistribuables Microsoft Visual C++ utilisées par le transport natif de CyToolsCore.
 
-### Produire un installateur signé
+### Produire les paquets en mode GitHub
 
-Utiliser CyInstaller 0.1.0 et son interface Windows dans le même dossier. La clé privée associée à la clé publique du [manifeste](../.cyinstaller/cyinstaller.json) reste hors du dépôt. Pour une mise à jour, conserver la même clé et ajouter l’option `--previous` avec le fichier `update.json` de la dernière version distribuée. Mettre à jour [le journal des versions](../CHANGELOG.md) et utiliser un répertoire de staging vide.
+Le moteur est épinglé dans [.cyinstaller/engine.lock.json](../.cyinstaller/engine.lock.json). Téléchargez les archives de cette release CyInstaller et vérifiez leur SHA-256 avec ce fichier et le SHA256SUMS publié avant d’exécuter le CLI correspondant au système. Conservez son interface à côté. Le manifeste applicatif utilise explicitement `"signing": {"mode": "github"}` ; aucune clé ni option `--key` n’est nécessaire. Ne changez pas l’identifiant applicatif ni ses chemins de données.
 
 ~~~powershell
-$cyinstall = 'D:/_Project/CyInstaller/build/bin/Release/cyinstall.exe'
-$signingKey = Join-Path $env:LOCALAPPDATA 'CyInstallerSigning/CyImageLab/publisher.key'
-cmake --install out/desktop --prefix out/cyinstaller-stage-0.1.0 --component CyImageLabApp
-& $cyinstall manifest validate .cyinstaller/cyinstaller.json
-& $cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md `
-  --app-dir out/cyinstaller-stage-0.1.0 --version 0.1.0 --out out/cyinstaller/v0.1.0 `
-  --key $signingKey --no-websetup
+cmake --install out/desktop --prefix out/stage --component CyImageLabApp
+cyinstall manifest validate .cyinstaller/cyinstaller.json
+cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md `
+  --app-dir out/stage --version 0.2.1 --out out/release-0.2.1/assets --no-websetup
 ~~~
+
+Générez la partie Linux avec le moteur Linux depuis WSL et le staging Linux : `.run`, `.deb` et portable sont déclarés dans le manifeste. Assemblez les assets des deux systèmes, régénérez le `release-manifest` commun et `SHA256SUMS.txt`. Publiez aussi les moteurs et les payloads portables. Aucun `update.json.sig` n’est produit en mode GitHub.
+
+La publication se fait localement sans GitHub Actions. Le dépôt reste privé : les paquets hors ligne fonctionnent, tandis que les recherches et téléchargements de mises à jour en ligne nécessitent des assets accessibles sans authentification. La [migration depuis la confiance Ed25519](../Documentation/Documentation.html#/fr/troubleshooting/update-migration) passe par une désinstallation standard conservant les données et le nouvel installateur ; ne forcez pas la confiance GitHub dans l’ancien état.
 
 ## Paramètres et modèles locaux
 
@@ -114,9 +155,12 @@ Les réglages sont enregistrés dans `%LOCALAPPDATA%/CyImageLab/config.json`. Un
 | `glslang`, `shader_language` | Compilateur et langage `glsl` ou `hlsl` pour les analyses GPU et le langage proposé par défaut au shader personnalisé, si le moteur a été compilé avec Vulkan. |
 | `plugins` | Tableau de chemins de plugins natifs à charger explicitement. |
 | `python`, `device`, `model_profiles`, `sam_refiner` | Interpréteur, périphérique et profils d’analyse locale activés. `sam_refiner` s’applique à Florence-2 et Qwen2.5-VL. |
-| `model_cache`, `catalog`, `worker` | Cache des poids et chemins facultatifs pour remplacer le catalogue ou le worker fourni. |
+| `cymodelhub_service` | Chemin facultatif de `CyModelHubService.exe`. Le client utilise aussi `CYMODELHUB_SERVICE` et la découverte locale. |
+| `model_cache`, `catalog`, `worker` | Ancien cache des poids et chemins facultatifs pour remplacer le catalogue de profils ou le worker fourni. |
 
-Les poids des modèles locaux sont téléchargés séparément. Inviter l’application à les utiliser avec le tableau `model_profiles`. CAT-Net, WAM et SAFIRE figurent dans le catalogue. Le téléchargement vérifie la taille et le SHA-256 de chaque fichier. Les modèles nécessitent aussi un environnement Python configuré pour le profil choisi.
+Dans **Réglages → Modèles**, **Actualiser le catalogue CyModelHub** relit les modèles du service. Activez un profil compatible. CyImageLab exige la révision du dépôt lorsqu’elle est connue, la taille et le SHA-256 de chaque fichier. Les profils prêts ouvrent directement les chemins partagés en lecture seule. Les anciens fichiers du cache local restent utilisables.
+
+**Télécharger et activer** confie le téléchargement à CyModelHub ou rejoint une installation en cours. CyImageLab laisse le service actif à sa fermeture. Les profils CAT-Net, WAM et SAFIRE sont aussi accessibles via la CLI et nécessitent un environnement Python configuré.
 
 ~~~powershell
 .\out\desktop-install\bin\CyImageLabMCP.exe --download-model catnet-v2

@@ -321,12 +321,17 @@ using ModelFetcher = std::function<void(std::string_view url, const DownloadSink
 
 class ModelStore {
 public:
+    using SharedPaths = std::function<std::optional<std::filesystem::path>(const ModelArtifact&)>;
+
     explicit ModelStore(std::filesystem::path directory);
+    // Shared paths are read-only and undergo the same size and SHA-256 checks as cached files.
+    ModelStore(std::filesystem::path directory, SharedPaths shared_paths);
     [[nodiscard]] std::optional<std::filesystem::path> locate(const ModelArtifact&) const;
     [[nodiscard]] std::filesystem::path install(const ModelArtifact&, const ModelFetcher&) const;
 
 private:
     std::filesystem::path directory_;
+    SharedPaths shared_paths_;
 };
 
 } // namespace cyimagelab

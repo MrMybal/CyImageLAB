@@ -1,4 +1,5 @@
 #include "setup_assistant.hpp"
+#include "settings.hpp"
 
 #include <cyui/Core.h>
 
@@ -172,13 +173,15 @@ std::optional<SetupRequest> SetupAssistant::draw(bool* open, const WorkspaceEngi
             if (cyui::ghostButton(label("Open settings").c_str())) request = SetupRequest{{}, false, true};
         } else if (step_ == 2) {
             wrapped_dim(tr("Models run on this computer. Their weights are downloaded once and checked against their SHA-256."));
+            draw_model_hub_status(runtime.model_hub);
             if (!catalog_issue_.empty()) cyui::callout(cyui::Tone::error, catalog_issue_.c_str());
             std::uint64_t total = 0;
             for (auto& model : models_) {
                 const cyui::ScopedID scope(model.profile.id.c_str());
+                const bool present = model.present || runtime.model_hub.ready(model.profile.id);
                 {
-                    const cyui::ScopedDisabled disabled(model.present || busy);
-                    bool checked = model.chosen || model.present;
+                    const cyui::ScopedDisabled disabled(present || busy);
+                    bool checked = model.chosen || present;
                     if (ImGui::Checkbox(model.profile.id.c_str(), &checked)) model.chosen = checked;
                 }
                 ImGui::SameLine();
@@ -187,14 +190,14 @@ std::optional<SetupRequest> SetupAssistant::draw(bool* open, const WorkspaceEngi
                     ImGui::SameLine();
                     cyui::badge(tr("Recommended").c_str(), cyui::Tone::accent);
                 }
-                if (model.present) {
+                if (present) {
                     ImGui::SameLine();
                     cyui::badge(tr("Already downloaded").c_str(), cyui::Tone::success);
                 }
                 ImGui::Indent(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x);
                 cyui::textFaint("%s", tr(model_purpose(model.profile.backend)).c_str());
                 ImGui::Unindent(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x);
-                if (model.chosen && !model.present) total += model.bytes;
+                if (model.chosen && !present) total += model.bytes;
             }
             cyui::space(4);
             wrapped_dim(tr("They also need Python with PyTorch and Transformers. Without them, their analyses stay unavailable."));
@@ -203,10 +206,10 @@ std::optional<SetupRequest> SetupAssistant::draw(bool* open, const WorkspaceEngi
             if (cyui::primaryButton(label("Download the selected models").c_str())) {
                 SetupRequest download;
                 for (auto& model : models_) {
-                    if (model.chosen && !model.present) download.download_profiles.push_back(model.profile.id);
+                    if (model.chosen && !model.present && !runtime.model_hub.ready(model.profile.id))
+                        download.download_profiles.push_back(model.profile.id);
                 }
                 request = std::move(download);
-                for (auto& model : models_) if (model.chosen) model.present = true; // Shown as queued.
             }
             if (!total) {
                 ImGui::SameLine();

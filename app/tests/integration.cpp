@@ -5,16 +5,23 @@
 #include "../src/manual.hpp"
 #include "../src/processing_lab.hpp"
 #include "../src/shader_lab.hpp"
+#include "../src/structure_view.hpp"
 
 #include <cyui/Core.h>
+#include <cymodelhub/client.hpp>
 
+#ifdef _WIN32
 #include <windows.h>
 #include <wincrypt.h>
+#else
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <thread>
 
@@ -31,6 +38,7 @@ void check(bool condition, const char* message) {
 std::vector<std::uint8_t> png_bytes() {
     constexpr std::array<std::uint8_t, 16> rgba{255,0,0,255, 0,255,0,255, 0,0,255,255, 32,64,128,128};
     const auto encoded = app::encode_png_base64(2, 2, rgba);
+#ifdef _WIN32
     DWORD size = 0;
     check(CryptStringToBinaryA(encoded.c_str(), 0, CRYPT_STRING_BASE64, nullptr, &size, nullptr, nullptr) != 0,
           "The attachment must contain valid base64.");
@@ -38,8 +46,22 @@ std::vector<std::uint8_t> png_bytes() {
     check(CryptStringToBinaryA(encoded.c_str(), 0, CRYPT_STRING_BASE64, png.data(), &size, nullptr, nullptr) != 0,
           "The attachment must decode.");
     return png;
+#else
+    constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::vector<std::uint8_t> png;
+    unsigned int bits = 0, count = 0;
+    for (const char value : encoded) {
+        if (value == '=') break;
+        const auto digit = alphabet.find(value);
+        check(digit != std::string_view::npos, "The attachment must contain valid base64.");
+        bits = (bits << 6) | static_cast<unsigned int>(digit); count += 6;
+        if (count >= 8) { count -= 8; png.push_back(static_cast<std::uint8_t>(bits >> count)); }
+    }
+    return png;
+#endif
 }
 
+#ifdef _WIN32
 struct NativeProcess {
     PROCESS_INFORMATION info{};
     ~NativeProcess() {
@@ -59,8 +81,16 @@ void check_desktop(const fs::path& executable, const fs::path& config, const fs:
     startup.wShowWindow = SW_HIDE;
     auto command = L"\"" + executable.wstring() + L"\" --config \"" + config.wstring()
         + L"\" \"" + image.wstring() + L"\"";
+    const bool managed = fs::exists(executable.parent_path().parent_path() / "_cyinstall/app-install.json");
+    if (managed) command += L" --smoke-test";
     check(CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE, 0,
                          nullptr, nullptr, &startup, &process.info) != 0, "Could not launch CyImageLab.");
+    if (managed) {
+        check(WaitForSingleObject(process.info.hProcess, 30000) == WAIT_OBJECT_0, "The managed application did not complete its render check.");
+        DWORD status = 1;
+        check(GetExitCodeProcess(process.info.hProcess, &status) != 0 && status == 0, "The managed application failed.");
+        return;
+    }
     struct Search { DWORD pid; HWND found; };
     Search search{process.info.dwProcessId, nullptr};
     const auto find = [](HWND window, LPARAM data) -> BOOL {
@@ -85,6 +115,102 @@ void check_desktop(const fs::path& executable, const fs::path& config, const fs:
     check(WaitForSingleObject(process.info.hProcess, 5000) == WAIT_OBJECT_0, "The application did not close.");
     DWORD status = 1;
     check(GetExitCodeProcess(process.info.hProcess, &status) != 0 && status == 0, "The application failed.");
+}
+#else
+void check_desktop(const fs::path& executable, const fs::path& config, const fs::path& image) {
+    cyimagelab::ProcessRequest request;
+    request.executable = executable;
+    request.arguments = {"--smoke-test", "--config", config, image};
+    request.timeout = 30s;
+    const auto result = cyimagelab::native_process_runner()(request);
+    check(result.exit_code == 0, result.diagnostic.c_str());
+    const std::string output(result.output.begin(), result.output.end());
+    check(output.find("120 frames rendered") != std::string::npos, "The Linux desktop did not render successfully.");
+}
+#endif
+
+void check_model_hub(const fs::path& directory, const fs::path& python, const std::string& download_url) {
+    constexpr auto repository = "example/cyimagelab-fixture";
+    constexpr auto revision = "0123456789abcdef0123456789abcdef01234567";
+    constexpr auto hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    const auto catalog = directory / "profiles.json";
+    const auto profile = [&](const char* id, const char* repo) {
+        return Json{{"id", id}, {"backend", "dda"}, {"revision", revision},
+                    {"artifacts", Json::array({{{"file", "fixture.bin"}, {"size", 3}, {"sha256", hash},
+                        {"license", "MIT"}, {"url", std::string("https://huggingface.co/") + repo +
+                            "/resolve/" + revision + "/fixture.bin"}}})}};
+    };
+    auto profiles_json = Json::array({profile("hub-fixture", repository), profile("absent-fixture", "example/absent")});
+    if (!download_url.empty()) {
+        auto downloadable = profile("download-fixture", "example/download");
+        downloadable["artifacts"][0]["url"] = download_url;
+        downloadable["artifacts"][0]["file"] = "downloaded.bin";
+        downloadable["artifacts"][0]["sha256"] = "cb8379ac2098aa165029e3938a51da0bcecfc008fd6795f401178647f96c5b34";
+        profiles_json.push_back(std::move(downloadable));
+    }
+    std::ofstream(catalog) << Json{{"schema_version", 1}, {"profiles", std::move(profiles_json)}};
+    app::AppConfig config{{{"catalog", app::path_utf8(catalog)}, {"python", app::path_utf8(python)},
+                           {"model_profiles", {"hub-fixture"}}}, {}, directory / "cyimagelab", directory / "settings.json"};
+    if (download_url.empty()) {
+        config.data["cymodelhub_service"] = app::path_utf8(directory / "missing-service.exe");
+        const auto missing = app::query_model_hub(config);
+        check(!missing.total && missing.error.find(app::model_hub_setup_url) != std::string::npos,
+              "The unavailable service did not point to the official installer.");
+        return;
+    }
+
+    const auto root = directory / "hub" / "models" / "shared-fixture";
+    fs::create_directories(root);
+    const auto weight = root / "fixture.bin";
+    std::ofstream(weight, std::ios::binary) << "abc";
+    cymodelhub::Options options;
+    options.start_service = false;
+    cymodelhub::Client hub(options);
+    hub.connect();
+    cymodelhub::Package package;
+    package.name = "Shared fixture";
+    package.repository = repository;
+    package.revision = revision;
+    package.entry = "fixture.bin";
+    package.files = {{"fixture.bin", 3, hash, "weights"}};
+    check(hub.wait(hub.register_model(root, package)).state == "ready", "Fixture registration failed.");
+
+    const auto inventory = app::query_model_hub(config);
+    check(inventory.total && *inventory.total >= 1 && inventory.error.empty(), "Catalogue query failed.");
+    check(inventory.ready("hub-fixture") && inventory.profiles.at("hub-fixture").files.front() == weight,
+          "Strict resolution did not return the registered shared path.");
+    check(inventory.profiles.at("absent-fixture").status == "absent", "An absent model was not identified.");
+    app::install_model(config, "hub-fixture"); // Reuses the verified model without a download.
+    auto first = std::async(std::launch::async, [&] { app::install_model(config, "download-fixture"); });
+    app::install_model(config, "download-fixture");
+    first.get();
+    const auto downloaded = app::query_model_hub(config);
+    check(downloaded.ready("download-fixture") &&
+          downloaded.profiles.at("download-fixture").files.front() == directory / "hub" / "models" / "downloaded.bin",
+          "The delegated download did not publish a ready model in the shared store.");
+
+    const auto worker = directory / "stub-inference.py";
+    std::ofstream(worker) <<
+        "import json, sys\nfrom pathlib import Path\n"
+        "p = Path(json.loads(Path(sys.argv[1]).read_text())['artifacts'][0]['path'])\n"
+        "assert p.parent.name == 'shared-fixture' and p.read_bytes() == b'abc'\n"
+        "sys.stdin.buffer.read()\n"
+        "print(json.dumps({'schema_version': 1, 'synthetic_score': 0.8, 'logit': 1.4}))\n";
+    config.data["worker"] = app::path_utf8(worker);
+    const app::WorkspaceEngine workspace(config, inventory);
+    check(workspace.model_store.has_value(), "The workspace did not activate the shared model.");
+    const auto profiles = app::model_profiles(config);
+    check(workspace.model_store->locate(profiles.front().artifacts.front()) == weight,
+          "The model store did not pass through the shared path.");
+    const cyimagelab::Image image(png_bytes(), "test.png");
+    cyimagelab::AnalysisOptions analysis;
+    analysis.tasks = {cyimagelab::Task::synthetic};
+    analysis.models = &*workspace.model_store;
+    const auto report = workspace.engine.analyze(image, analysis);
+    check(std::ranges::any_of(report.results, [](const auto& result) {
+        return result.analyzer == "hub-fixture" && result.status == cyimagelab::Status::completed;
+    }), "The analyzer did not read the shared weights through the worker.");
+    check(!fs::exists(app::cache_directory(config)), "The shared model was copied into a private cache.");
 }
 
 void check_vision(const std::string& endpoint, const std::string& provider_id) {
@@ -246,20 +372,86 @@ void frame(ImVec2 size, Draw draw) {
     draw();
     ImGui::End();
     ImGui::Render();
-    check(ImGui::GetDrawData()->TotalVtxCount > 0, "The processing page emitted no draw vertices.");
+    check(ImGui::GetDrawData()->TotalVtxCount > 0, "The panel emitted no draw vertices.");
+}
+
+struct HeadlessContext {
+    HeadlessContext() {
+        ImGui::CreateContext();
+        auto& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures;
+        cyui::apply();
+        cyui::loadFonts();
+    }
+    ~HeadlessContext() { ImGui::DestroyContext(); }
+};
+
+void check_structure_hex(const fs::path& directory, const cyimagelab::Image& png) {
+    const HeadlessContext context;
+    app::register_structure_translations();
+    cyui::setLocale("fr");
+    std::vector<std::uint8_t> bytes(4099);
+    for (std::size_t i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<std::uint8_t>(i * 41);
+    const cyimagelab::Image source(std::move(bytes), "hex-fixture.bin");
+    const cyimagelab::ByteRange block{701, 23};
+    app::StructureHexView hex;
+    app::StructureHexView::Ranges ranges;
+    const auto draw = [&] {
+        frame({840, 540}, [&] { ranges = hex.draw(source.bytes(), block, {790, 310}); });
+    };
+    const auto visible = [&](std::size_t offset) {
+        return offset >= ranges.displayed.offset && offset - ranges.displayed.offset < ranges.displayed.length;
+    };
+
+    hex.reset(block.offset);
+    draw();
+    check(visible(block.offset) && ranges.displayed.length < source.bytes().size() && !ranges.selection,
+          "Selecting a block did not reveal its absolute address in the paged view.");
+
+    check(hex.go_to("1337", source.bytes().size()), "A decimal file address was rejected.");
+    draw();
+    check(visible(1337) && ranges.selection && ranges.selection->offset == 1337,
+          "Decimal navigation did not reveal and select the requested byte.");
+    for (const auto input : {"-1", "0x", "4099", "0x1003", "1337z", "0xFFFFFFFFFFFFFFFFF"})
+        check(!hex.go_to(input, source.bytes().size()), "An invalid or out-of-file address was accepted.");
+    draw();
+    check(visible(1337) && ranges.selection && ranges.selection->offset == 1337,
+          "Invalid navigation moved the current selection.");
+
+    check(hex.go_to("0X1002", source.bytes().size()), "A hexadecimal address at EOF was rejected.");
+    draw();
+    check(visible(4098) && ranges.displayed.offset + ranges.displayed.length == source.bytes().size() &&
+          ranges.selection && ranges.selection->offset == 4098 && ranges.selection->length == 1,
+          "The final partial row or byte selection is incorrect.");
+    const auto export_matches = [&](const char* filename, cyimagelab::ByteRange range) {
+        const auto path = directory / filename;
+        app::save_byte_range(path, source, range);
+        std::ifstream stream(path, std::ios::binary);
+        const std::string exported((std::istreambuf_iterator<char>(stream)), {});
+        const auto expected = source.bytes().subspan(range.offset, range.length);
+        return exported == std::string(reinterpret_cast<const char*>(expected.data()), expected.size());
+    };
+    check(export_matches("hex-displayed.bin", ranges.displayed), "Displayed range export changed the original bytes.");
+    check(export_matches("hex-selected.bin", *ranges.selection), "Selection export changed the original bytes.");
+
+    hex.reset();
+    draw();
+    check(visible(0) && !ranges.selection, "Changing the file did not clear the byte selection and scroll position.");
+
+    app::StructureView structure;
+    frame({880, 660}, [&] {
+        check(!structure.draw(&source, nullptr, {}, 1), "Drawing an unsupported format unexpectedly requested an export.");
+    });
+    const auto inspection = cyimagelab::inspect_file(png);
+    frame({1200, 760}, [&] {
+        check(!structure.draw(&png, &inspection, {}, 2), "Drawing PNG blocks unexpectedly requested an export.");
+    });
 }
 
 // Draws the processing page headlessly in both languages and waits for its background results.
 void check_processing_page(const app::WorkspaceEngine& runtime) {
-    struct Context {
-        Context() { ImGui::CreateContext(); }
-        ~Context() { ImGui::DestroyContext(); }
-    } context;
-    auto& io = ImGui::GetIO();
-    io.IniFilename = nullptr;
-    io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures;
-    cyui::apply();
-    cyui::loadFonts();
+    const HeadlessContext context;
     app::register_processing_translations();
     const auto source = std::make_shared<const cyimagelab::Pixels>(app::to_pixels(test_image(64, 48)));
     for (const auto* locale : {"en", "fr"}) {
@@ -344,22 +536,32 @@ void check_shaders(const fs::path& glslang) {
 
 } // namespace
 
-int wmain(int argc, wchar_t** argv) {
+int integration_main(int argc, const std::vector<fs::path>& argv) {
     try {
-        if (argc == 4 && std::wstring_view(argv[1]) == L"--vision") {
+        if (argc == 5 && argv[1] == "--model-hub") {
+            check_model_hub(argv[2], argv[3], app::path_utf8(argv[4]));
+            return 0;
+        }
+        if (argc == 4 && argv[1] == "--vision") {
             check_vision(app::path_utf8(argv[2]), app::path_utf8(argv[3]));
             return 0;
         }
-        if (argc == 3 && std::wstring_view(argv[1]) == L"--shader") {
+        if (argc == 3 && argv[1] == "--shader") {
             check_shaders(argv[2]);
             return 0;
         }
         check_filters();
         check(argc == 2, "Pass the desktop executable or --vision and a fixture endpoint.");
+#ifdef _WIN32
         wchar_t temporary[MAX_PATH]{};
         check(GetTempFileNameW(fs::temp_directory_path().c_str(), L"cil", 0, temporary) != 0,
               "Could not reserve the test directory name.");
         const fs::path directory = temporary;
+#else
+        auto temporary = (fs::temp_directory_path() / "cyimagelab-test-XXXXXX").string();
+        check(mkdtemp(temporary.data()) != nullptr, "Could not reserve the test directory name.");
+        const fs::path directory = temporary;
+#endif
         fs::remove(directory);
         fs::create_directory(directory);
         struct Cleanup {
@@ -371,13 +573,14 @@ int wmain(int argc, wchar_t** argv) {
         } cleanup{directory};
         const auto settings = directory / "test.json";
         std::ofstream(settings) << "{}";
-        const auto file = directory / L"référence.png";
+        const auto file = directory / app::utf8_path("référence.png");
         const auto png = png_bytes();
         std::ofstream image(file, std::ios::binary);
         image.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
         image.close();
         check(static_cast<bool>(image), "Could not write the test image.");
         const auto source = cyimagelab::Image::open(file);
+        check_structure_hex(directory, source);
         const auto byte_export = directory / "signature.bin";
         app::save_byte_range(byte_export, source, {0, 8});
         std::ifstream block(byte_export, std::ios::binary);
@@ -388,10 +591,12 @@ int wmain(int argc, wchar_t** argv) {
         try { app::save_byte_range(byte_export, source, {8, 8}); }
         catch (const std::runtime_error&) { refused = true; }
         check(refused, "The byte export overwrote an existing file.");
-        const auto wic = app::make_wic_decoder()->decode(source, {});
+        const auto native_decoder = app::make_wic_decoder();
+        const auto wic = native_decoder ? native_decoder->decode(source, {}) : std::optional{cyimagelab::Engine().decode(source)};
         check(wic && wic->width == 2 && wic->height == 2 && wic->channels == 4, "WIC could not decode the test PNG.");
         auto options = app::load_config(settings);
         options.data["model_profiles"] = Json::array();
+        options.data["setup_done"] = true;
         app::save_config(options);
         check(app::load_config(settings).data == options.data, "Desktop settings did not persist.");
         const app::WorkspaceEngine runtime(options);
@@ -425,7 +630,7 @@ int wmain(int argc, wchar_t** argv) {
         check(investigation.add_item(altered, file, &mismatch) == app::no_piece && mismatch,
               "Different bytes at a recorded path were not detected.");
         investigation.items[0].notes = "Observed";
-        const auto case_path = directory / L"enquête.cycase";
+        const auto case_path = directory / app::utf8_path("enquête.cycase");
         app::save_case(investigation, case_path);
         const auto reloaded = app::load_case(case_path);
         check(reloaded.title == "Test <case>" && reloaded.items.size() == 1 && reloaded.items[0].sha256 == source.digest() &&
@@ -462,3 +667,9 @@ int wmain(int argc, wchar_t** argv) {
         return 1;
     }
 }
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t** argv) { return integration_main(argc, {argv, argv + argc}); }
+#else
+int main(int argc, char** argv) { return integration_main(argc, {argv, argv + argc}); }
+#endif

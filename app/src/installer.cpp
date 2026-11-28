@@ -5,6 +5,13 @@
 #include <cyimagelab/tools.hpp>
 #include <fstream>
 #include <sstream>
+#ifndef _WIN32
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <cerrno>
+extern char** environ;
+#endif
 
 namespace cyimagelab::app {
 namespace fs = std::filesystem;
@@ -29,12 +36,23 @@ Installer::Installer() {
 Installer::~Installer() {
     cancelled_ = true;
     if (pending_.valid()) pending_.wait();
+#ifdef _WIN32
     if (window_process_) CloseHandle(window_process_);
+#else
+    if (window_process_) ::waitpid(window_process_, nullptr, WNOHANG);
+#endif
 }
 
 bool Installer::ready() const {
+#ifdef _WIN32
     return managed() && !pending_.valid()
         && (!window_process_ || WaitForSingleObject(window_process_, 0) == WAIT_OBJECT_0);
+#else
+    if (!managed() || pending_.valid()) return false;
+    if (!window_process_) return true;
+    const auto state = ::waitpid(window_process_, nullptr, WNOHANG);
+    return state == window_process_ || (state == -1 && errno == ECHILD);
+#endif
 }
 
 std::optional<Installer::Reply> Installer::startup() {
@@ -50,7 +68,12 @@ void Installer::start(Operation operation) {
         Reply reply{operation, -1, {}, {}};
         try {
             ProcessRequest request;
-            request.executable = directory_ / "cyinstall.exe";
+            request.executable = directory_ /
+#ifdef _WIN32
+                "cyinstall.exe";
+#else
+                "cyinstall";
+#endif
             request.arguments = {"--json"};
             switch (operation) {
             case Operation::startup: request.arguments.emplace_back("startup"); break;
@@ -92,6 +115,7 @@ std::optional<Installer::Reply> Installer::poll() {
 
 bool Installer::show_window(bool rollback, std::string& error) {
     if (!ready()) return false;
+#ifdef _WIN32
     const auto executable = directory_ / "cyinstall-ui.exe";
     const auto arguments = std::wstring(rollback ? L" startup" : L" update ui")
         + L" --wait-pid " + std::to_wstring(GetCurrentProcessId()) + L" --relaunch";
@@ -111,6 +135,22 @@ bool Installer::show_window(bool rollback, std::string& error) {
     if (window_process_) CloseHandle(window_process_);
     window_process_ = process.hProcess;
     return true;
+#else
+    const auto executable = (directory_ / "cyinstall-ui").string();
+    const auto parent = std::to_string(::getpid());
+    std::vector<std::string> values{executable};
+    if (rollback) values.emplace_back("startup");
+    else values.insert(values.end(), {"update", "ui"});
+    values.insert(values.end(), {"--wait-pid", parent, "--relaunch"});
+    std::vector<char*> arguments;
+    for (auto& value : values) arguments.push_back(value.data());
+    arguments.push_back(nullptr);
+    pid_t child = 0;
+    const auto status = ::posix_spawn(&child, executable.c_str(), nullptr, nullptr, arguments.data(), environ);
+    if (status != 0) { error = "Could not start CyInstaller (" + std::to_string(status) + ")"; return false; }
+    window_process_ = child;
+    return true;
+#endif
 }
 
 } // namespace cyimagelab::app

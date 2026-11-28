@@ -3,14 +3,13 @@
 #include "installer.hpp"
 #include "services.hpp"
 
-#include <windows.h>
-#include <d3d11.h>
+#include "platform.hpp"
 
 namespace cyimagelab::app {
 
 class Desktop {
 public:
-    Desktop(HWND, ID3D11Device*, const AppConfig&, Installer&, std::optional<Installer::Reply>, std::string updated_from);
+    Desktop(NativeWindow, NativeRenderer*, const AppConfig&, Installer&, std::optional<Installer::Reply>, std::string updated_from);
     ~Desktop();
     void open(const std::filesystem::path&);
     void draw();

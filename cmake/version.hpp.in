@@ -1,0 +1,2 @@
+#pragma once
+#define CYIMAGELAB_VERSION "@PROJECT_VERSION@"

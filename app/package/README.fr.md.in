@@ -1,0 +1,21 @@
+# CyImageLab @PROJECT_VERSION@
+
+[English](README.md)
+
+Ouvrez `bin/CyImageLab.exe` sous Windows ou `bin/CyImageLab` sous Linux. Conservez le dossier entier, y compris `CyImageLab-data` et `Documentation` dans `bin`.
+
+Le [manuel français](bin/Documentation/Documentation.html#/fr/overview) présente la première analyse, les comparaisons, rapports et solutions de dépannage. **Aide → Manuel utilisateur** ou **F1** ouvre le même lecteur.
+
+Une archive portable autonome contient `_cyinstall/portable.json` et `CyInstallerUpdate` (`.exe` sous Windows). Réglages, données, cache et journaux restent sous `UserData` ; déplacez tout le dossier extrait pour déplacer cette copie. Lancez son outil de mise à jour pour entretenir cette copie. Une installation ordinaire utilise le profil utilisateur du système.
+
+Les paquets Linux x64 ciblent Ubuntu 24.04 / glibc 2.39+. Un environnement Python privé est inclus. Installez ses bibliothèques système, SDL2, OpenGL, le chargeur Vulkan, Zenity et libcurl sur Ubuntu :
+
+```sh
+sudo apt install libsdl2-2.0-0 libgl1 libopengl0 libvulkan1 zenity libcurl4t64 libssl3t64 libffi8 libsqlite3-0 libexpat1 zlib1g libbz2-1.0 liblzma5 libuuid1 libstdc++6
+```
+
+Le chargeur Vulkan est requis au démarrage ; les outils GPU demandent aussi un pilote Vulkan. Poids, dépendances des modèles et CyModelHub sont des installations facultatives séparées.
+
+CyImageLab utilise la licence MIT. Conservez le dossier `LICENCES` fourni et les notices du produit dans `share/CyImageLab`. Consultez le [projet et ses notes de version](https://github.com/MrMybal/CyImageLAB) pour les compilations depuis les sources et les mises à jour.
+
+Les mises à jour utilisent GitHub HTTPS et SHA-256 sans signature de l’éditeur. Ce dépôt privé demande des téléchargements manuels authentifiés ; les mises à jour en ligne nécessitent des assets publics. Consultez la [migration et les mises à jour](bin/Documentation/Documentation.html#/fr/troubleshooting/update-migration) avant de remplacer la 0.1.0. Sous Ubuntu, installez le DEB avec `sudo apt install ./CyImageLab-@PROJECT_VERSION@-linux-x64.deb`, sans ajouter de dépôt APT éditeur.

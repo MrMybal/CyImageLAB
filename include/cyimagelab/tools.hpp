@@ -23,7 +23,7 @@ struct ProcessResult {
 // Runners execute argv directly and enforce the timeout and output limits.
 using ProcessRunner = std::function<ProcessResult(const ProcessRequest&)>;
 
-// Built in on Windows. Applications on other platforms can supply their own runner.
+// Built in on Windows and Linux. Other platforms can supply their own runner.
 [[nodiscard]] ProcessRunner native_process_runner();
 [[nodiscard]] ProcessRunner native_process_runner(std::function<bool()> cancelled);
 
@@ -40,7 +40,7 @@ using ProcessRunner = std::function<ProcessResult(const ProcessRequest&)>;
 // Requires a build with CYIMAGELAB_WITH_ZXING enabled.
 [[nodiscard]] std::shared_ptr<const Analyzer> make_barcode_analyzer();
 
-// Uses the operating system's HTTPS stack on Windows.
+// Uses the Windows HTTPS stack, or libcurl on Linux when CYIMAGELAB_WITH_CURL is enabled.
 [[nodiscard]] ModelFetcher native_https_fetcher();
 
 // Requires CYIMAGELAB_WITH_CURL and a libcurl shared library with TLS enabled.

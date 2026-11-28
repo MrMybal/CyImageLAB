@@ -232,7 +232,7 @@ void fetch_https(std::string_view url, const DownloadSink& sink) {
     std::wstring path = components.dwUrlPathLength ?
         std::wstring(components.lpszUrlPath, components.dwUrlPathLength) : L"/";
     if (components.dwExtraInfoLength) path.append(components.lpszExtraInfo, components.dwExtraInfoLength);
-    const HttpHandle session(WinHttpOpen(L"CyImageLab/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    const HttpHandle session(WinHttpOpen(L"CyImageLab/0.2.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                          WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     require_http(static_cast<bool>(session), "Creating an HTTPS session");
     require_http(WinHttpSetTimeouts(session.get(), 10000, 15000, 30000, 30000), "Configuring HTTPS timeouts");
@@ -273,6 +273,128 @@ ProcessRunner native_process_runner(std::function<bool()> cancelled) {
 }
 ModelFetcher native_https_fetcher() { return fetch_https; }
 
+} // namespace cyimagelab
+#elif defined(__linux__)
+#include <array>
+#include <cerrno>
+#include <csignal>
+#include <fcntl.h>
+#include <poll.h>
+#include <spawn.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+extern char** environ;
+
+namespace cyimagelab {
+namespace {
+struct ProcessFd {
+    int value = -1;
+    ~ProcessFd() { reset(); }
+    void reset() { if (value >= 0) { ::close(value); value = -1; } }
+};
+ProcessResult run_posix_process(const ProcessRequest& request, const std::function<bool()>& cancelled) {
+    if (request.executable.empty() || request.timeout.count() <= 0 || !request.max_output_bytes)
+        throw Error(ErrorCode::invalid_argument, "Expected an executable, positive timeout and output limit.");
+    std::vector<std::string> values{request.executable.string()};
+    for (const auto& argument : request.arguments) values.push_back(argument.string());
+    std::vector<char*> arguments;
+    for (auto& value : values) {
+        if (value.find('\0') != std::string::npos) throw Error(ErrorCode::invalid_argument, "A process argument contains a NUL byte.");
+        arguments.push_back(value.data());
+    }
+    arguments.push_back(nullptr);
+    ProcessFd input, input_child, output, output_child, diagnostic, diagnostic_child;
+    int pair[2];
+    if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) != 0) throw Error(ErrorCode::io, "Could not create process input.");
+    input.value = pair[0]; input_child.value = pair[1];
+    if (::pipe2(pair, O_CLOEXEC) != 0) throw Error(ErrorCode::io, "Could not create process output.");
+    output.value = pair[0]; output_child.value = pair[1];
+    if (::pipe2(pair, O_CLOEXEC) != 0) throw Error(ErrorCode::io, "Could not create process diagnostics.");
+    diagnostic.value = pair[0]; diagnostic_child.value = pair[1];
+    posix_spawn_file_actions_t actions;
+    posix_spawnattr_t attributes;
+    if (posix_spawn_file_actions_init(&actions) != 0) throw Error(ErrorCode::io, "Could not initialize process actions.");
+    if (posix_spawnattr_init(&attributes) != 0) { posix_spawn_file_actions_destroy(&actions); throw Error(ErrorCode::io, "Could not initialize process attributes."); }
+    int preparation = 0;
+    preparation |= posix_spawn_file_actions_adddup2(&actions, input_child.value, STDIN_FILENO);
+    preparation |= posix_spawn_file_actions_adddup2(&actions, output_child.value, STDOUT_FILENO);
+    preparation |= posix_spawn_file_actions_adddup2(&actions, diagnostic_child.value, STDERR_FILENO);
+    for (const auto fd : {input.value, input_child.value, output.value, output_child.value, diagnostic.value, diagnostic_child.value})
+        if (fd > STDERR_FILENO) preparation |= posix_spawn_file_actions_addclose(&actions, fd);
+    preparation |= posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+    preparation |= posix_spawnattr_setpgroup(&attributes, 0);
+    pid_t child = -1;
+    const int status = preparation ? preparation : posix_spawn(&child, values.front().c_str(), &actions, &attributes, arguments.data(), environ);
+    posix_spawn_file_actions_destroy(&actions); posix_spawnattr_destroy(&attributes);
+    if (status != 0) throw Error(ErrorCode::io, "Could not start the image tool (" + std::to_string(status) + ").");
+    struct Child {
+        pid_t pid;
+        bool waited = false;
+        ~Child() { ::kill(-pid, SIGKILL); if (!waited) while (::waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {} }
+    } process{child};
+    input_child.reset(); output_child.reset(); diagnostic_child.reset();
+    for (const auto fd : {input.value, output.value, diagnostic.value}) {
+        const auto flags = ::fcntl(fd, F_GETFL);
+        if (flags < 0 || ::fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) throw Error(ErrorCode::io, "Could not configure process pipes.");
+    }
+    ProcessResult result;
+    std::size_t written = 0;
+    const auto deadline = std::chrono::steady_clock::now() + request.timeout;
+    int exit_status = 0;
+    const auto read_output = [&](ProcessFd& source, bool error_stream) {
+        std::array<char, 16384> bytes;
+        for (;;) {
+            const auto count = ::read(source.value, bytes.data(), bytes.size());
+            if (count == 0) { source.reset(); return; }
+            if (count < 0) {
+                if (errno == EINTR) continue;
+                if (errno == EAGAIN || errno == EWOULDBLOCK) return;
+                throw Error(ErrorCode::io, "Could not read the image tool output.");
+            }
+            const auto length = static_cast<std::size_t>(count);
+            if (result.output.size() + result.diagnostic.size() > request.max_output_bytes - std::min(length, request.max_output_bytes)
+                || length > request.max_output_bytes)
+                throw Error(ErrorCode::limit, "The image tool exceeded the output limit.");
+            if (error_stream) result.diagnostic.append(bytes.data(), length);
+            else result.output.insert(result.output.end(), bytes.begin(), bytes.begin() + count);
+        }
+    };
+    while (!process.waited || output.value >= 0 || diagnostic.value >= 0) {
+        if (cancelled && cancelled()) throw Error(ErrorCode::unavailable, "The image tool was cancelled.");
+        if (std::chrono::steady_clock::now() >= deadline) throw Error(ErrorCode::limit, "The image tool timed out.");
+        if (input.value >= 0 && written == request.input.size()) input.reset();
+        pollfd streams[]{{output.value, POLLIN, 0}, {diagnostic.value, POLLIN, 0}, {input.value, POLLOUT, 0}};
+        const auto ready = ::poll(streams, 3, 20);
+        if (ready < 0 && errno != EINTR) throw Error(ErrorCode::io, "Could not poll the image tool.");
+        if (streams[0].revents & (POLLIN | POLLHUP | POLLERR)) read_output(output, false);
+        if (streams[1].revents & (POLLIN | POLLHUP | POLLERR)) read_output(diagnostic, true);
+        if (input.value >= 0 && (streams[2].revents & (POLLOUT | POLLHUP | POLLERR))) {
+            const auto sent = ::send(input.value, request.input.data() + written, request.input.size() - written, MSG_NOSIGNAL);
+            if (sent > 0) written += static_cast<std::size_t>(sent);
+            else if (sent < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) input.reset();
+        }
+        if (!process.waited) {
+            const auto state = ::waitpid(child, &exit_status, WNOHANG);
+            if (state == child) { process.waited = true; input.reset(); }
+            else if (state < 0 && errno != EINTR) throw Error(ErrorCode::io, "Could not wait for the image tool.");
+        }
+    }
+    result.exit_code = WIFEXITED(exit_status) ? WEXITSTATUS(exit_status) : 128 + WTERMSIG(exit_status);
+    return result;
+}
+}
+ProcessRunner native_process_runner() { return native_process_runner({}); }
+ProcessRunner native_process_runner(std::function<bool()> cancelled) {
+    return [cancelled = std::move(cancelled)](const ProcessRequest& request) { return run_posix_process(request, cancelled); };
+}
+ModelFetcher native_https_fetcher() {
+#ifdef CYIMAGELAB_WITH_CURL
+    return make_curl_fetcher("libcurl.so.4");
+#else
+    throw Error(ErrorCode::unavailable, "Enable CYIMAGELAB_WITH_CURL for the Linux HTTPS downloader.");
+#endif
+}
 } // namespace cyimagelab
 #else
 namespace cyimagelab {

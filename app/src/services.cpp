@@ -6,8 +6,15 @@
 #include <cyimagelab/sensor.hpp>
 #include <cyimagelab/vision.hpp>
 
+#ifdef _WIN32
 #include <windows.h>
 #include <bcrypt.h>
+#else
+#include <unistd.h>
+#include <fcntl.h>
+#include <cstdlib>
+#include <cerrno>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -28,6 +35,18 @@ std::string path_utf8(const fs::path& path) {
 namespace {
 
 fs::path profile_directory() {
+    const auto application_root = executable_directory().parent_path();
+    std::ifstream portable_file(application_root / "_cyinstall/portable.json", std::ios::binary);
+    if (portable_file) {
+        const auto marker = Json::parse(portable_file, nullptr, false);
+        if (marker.is_object() && marker.value("portable_format", 0) == 1 && marker.value("app_id", "") == "mrmybal.cyimagelab") {
+            const auto configuration = fs::weakly_canonical(application_root / "UserData/config");
+            const auto relative = configuration.lexically_relative(fs::weakly_canonical(application_root));
+            if (relative.empty() || *relative.begin() == "..") throw std::runtime_error("Portable settings escape the application folder.");
+            return configuration;
+        }
+    }
+#ifdef _WIN32
     std::wstring local(32768, L'\0');
     const DWORD size = GetEnvironmentVariableW(L"LOCALAPPDATA", local.data(), static_cast<DWORD>(local.size()));
     if (size && size < local.size()) {
@@ -35,6 +54,11 @@ fs::path profile_directory() {
         return fs::path(local) / L"CyImageLab";
     }
     return executable_directory();
+#else
+    if (const auto* xdg = std::getenv("XDG_CONFIG_HOME"); xdg && fs::path(xdg).is_absolute()) return fs::path(xdg) / "CyImageLab";
+    if (const auto* home = std::getenv("HOME"); home && fs::path(home).is_absolute()) return fs::path(home) / ".config/CyImageLab";
+    throw std::runtime_error("Set HOME or XDG_CONFIG_HOME to an absolute directory.");
+#endif
 }
 
 const LocalModelProfile& lookup(const std::vector<LocalModelProfile>& catalog, std::string_view id) {
@@ -46,11 +70,15 @@ const LocalModelProfile& lookup(const std::vector<LocalModelProfile>& catalog, s
 } // namespace
 
 fs::path executable_directory() {
+#ifdef _WIN32
     std::wstring name(32768, L'\0');
     const DWORD size = GetModuleFileNameW(nullptr, name.data(), static_cast<DWORD>(name.size()));
     if (size == 0 || size == name.size()) throw std::runtime_error("Could not locate the application.");
     name.resize(size);
     return fs::path(name).parent_path();
+#else
+    return fs::canonical("/proc/self/exe").parent_path();
+#endif
 }
 
 AppConfig load_config(const fs::path& override_path) {
@@ -89,7 +117,15 @@ fs::path AppConfig::path(std::string_view key, fs::path fallback) const {
 }
 
 fs::path cache_directory(const AppConfig& config) {
-    return config.path("model_cache", config.profile_directory / "models");
+    const bool portable = config.profile_directory.filename() == "config" && config.profile_directory.parent_path().filename() == "UserData";
+    auto fallback = portable ? config.profile_directory.parent_path() / "cache/models" : config.profile_directory / "models";
+    if (portable) {
+        const auto root = fs::weakly_canonical(executable_directory().parent_path());
+        fallback = fs::weakly_canonical(fallback);
+        const auto relative = fallback.lexically_relative(root);
+        if (relative.empty() || *relative.begin() == "..") throw std::runtime_error("Portable model cache escapes the application folder.");
+    }
+    return config.path("model_cache", fallback);
 }
 
 std::vector<LocalModelProfile> model_profiles(const AppConfig& config) {
@@ -114,9 +150,14 @@ fs::path tool_path(const AppConfig& config, std::string_view key, std::string_vi
         }
         return configured;
     }
-    const auto bundled = config.data_directory / "tools" / (std::string(executable) + ".exe");
+    const auto bundled = config.data_directory / "tools" / (std::string(executable)
+#ifdef _WIN32
+        + ".exe"
+#endif
+    );
     std::error_code ignored;
     if (fs::is_regular_file(bundled, ignored)) return bundled;
+#ifdef _WIN32
     std::wstring search(32768, L'\0');
     const auto size = GetEnvironmentVariableW(L"PATH", search.data(), static_cast<DWORD>(search.size()));
     if (!size || size >= search.size()) return {};
@@ -127,10 +168,27 @@ fs::path tool_path(const AppConfig& config, std::string_view key, std::string_vi
     if (!length || length >= found.size()) return {};
     found.resize(length);
     return fs::absolute(found);
+#else
+    const auto* environment = std::getenv("PATH");
+    if (!environment) return {};
+    const auto name = executable == "python" ? "python3" : std::string(executable);
+    const std::string_view search(environment);
+    for (std::size_t offset = 0; offset <= search.size();) {
+        const auto end = search.find(':', offset);
+        const auto directory = search.substr(offset, end == std::string_view::npos ? search.size() - offset : end - offset);
+        if (!directory.empty() && fs::path(directory).is_absolute()) {
+            const auto candidate = fs::path(directory) / name;
+            if (fs::is_regular_file(candidate, ignored) && ::access(candidate.c_str(), X_OK) == 0) return candidate;
+        }
+        if (end == std::string_view::npos) break;
+        offset = end + 1;
+    }
+    return {};
+#endif
 }
 
-WorkspaceEngine::WorkspaceEngine(const AppConfig& config) {
-    engine.add_decoder(make_wic_decoder());
+WorkspaceEngine::WorkspaceEngine(const AppConfig& config, ModelHubCatalog hub) : model_hub(std::move(hub)) {
+    if (auto decoder = make_wic_decoder()) engine.add_decoder(std::move(decoder));
     const auto runner = native_process_runner();
     const auto configure = [this](std::string_view name, const auto& add) {
         try { add(); }
@@ -199,7 +257,8 @@ WorkspaceEngine::WorkspaceEngine(const AppConfig& config) {
         if (!config.data.contains("model_profiles")) {
             for (const auto& profile : model_profiles(config)) {
                 if ((profile.backend == LocalModelBackend::dda || profile.backend == LocalModelBackend::univfd
-                    || profile.backend == LocalModelBackend::florence2) && model_files_present(config, profile))
+                    || profile.backend == LocalModelBackend::florence2) &&
+                    (model_hub.ready(profile.id) || model_files_present(config, profile)))
                     ids.push_back(profile.id);
             }
         }
@@ -209,12 +268,28 @@ WorkspaceEngine::WorkspaceEngine(const AppConfig& config) {
         LocalModelRuntime runtime{python, config.path("worker", config.data_directory / "workers/local_models.py"),
             runner, config.data.value("device", std::string("cpu"))};
         const auto catalog = model_profiles(config);
-        model_store.emplace(cache_directory(config));
+        std::map<std::string, fs::path, std::less<>> shared;
+        for (const auto& profile : catalog) {
+            if (!model_hub.ready(profile.id)) continue;
+            const auto& files = model_hub.profiles.at(profile.id).files;
+            if (files.size() != profile.artifacts.size()) continue;
+            for (std::size_t i = 0; i < profile.artifacts.size(); ++i)
+                shared.emplace(profile.id + "/" + profile.artifacts[i].file_name, files[i]);
+        }
+        model_store.emplace(cache_directory(config), [paths = std::move(shared)](const ModelArtifact& artifact)
+            -> std::optional<fs::path> {
+            const auto found = paths.find(artifact.id + "/" + artifact.file_name);
+            if (found == paths.end()) return {};
+            return found->second;
+        });
         for (const auto& id : ids) {
             configure(id, [&] {
                 const auto& profile = lookup(catalog, id);
-                if (!model_files_present(config, profile)) {
-                    throw std::runtime_error("Model files are missing or incomplete.");
+                if (!model_hub.ready(id) && !model_files_present(config, profile)) {
+                    if (!model_hub.error.empty()) throw std::runtime_error(model_hub.error);
+                    const auto status = model_hub.profiles.find(id);
+                    throw std::runtime_error(status == model_hub.profiles.end()
+                        ? "Model files are missing or incomplete." : "CyModelHub: " + status->second.status);
                 }
                 switch (profile.backend) {
                 case LocalModelBackend::florence2:
@@ -239,6 +314,7 @@ WorkspaceEngine::WorkspaceEngine(const AppConfig& config) {
 
 namespace {
 void replace_file(const fs::path& path, std::string_view contents, bool replace = true) {
+#ifdef _WIN32
     std::array<unsigned char, 16> random{};
     if (BCryptGenRandom(nullptr, random.data(), static_cast<ULONG>(random.size()), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
         throw std::runtime_error("Could not create a temporary output name.");
@@ -264,8 +340,34 @@ void replace_file(const fs::path& path, std::string_view contents, bool replace 
         fs::remove(temporary, ignored);
         throw;
     }
+#else
+    auto name = path.string() + ".XXXXXX";
+    const int descriptor = mkstemp(name.data());
+    if (descriptor < 0) throw std::runtime_error("Could not create a temporary output file.");
+    int opened = descriptor;
+    try {
+        std::size_t offset = 0;
+        while (offset < contents.size()) {
+            const auto size = ::write(descriptor, contents.data() + offset, contents.size() - offset);
+            if (size < 0 && errno == EINTR) continue;
+            if (size <= 0) throw std::runtime_error("Could not write the selected file.");
+            offset += static_cast<std::size_t>(size);
+        }
+        if (::fsync(descriptor) != 0) throw std::runtime_error("Could not flush the selected file.");
+        ::close(descriptor); opened = -1;
+        if ((replace ? ::rename(name.c_str(), path.c_str()) : ::link(name.c_str(), path.c_str())) != 0)
+            throw std::runtime_error(!replace && errno == EEXIST ? "A file already exists at the selected path." : "Could not replace the selected file.");
+        if (!replace) ::unlink(name.c_str());
+    } catch (...) {
+        if (opened >= 0) ::close(opened);
+        ::unlink(name.c_str());
+        throw;
+    }
+#endif
 }
 } // namespace
+
+void save_file_bytes(const fs::path& path, std::string_view bytes) { replace_file(path, bytes); }
 
 void save_report(const fs::path& path, const Report& report, bool include_map_values) {
     replace_file(path, report_json(report, include_map_values));
@@ -281,16 +383,6 @@ void save_byte_range(const fs::path& path, const Image& image, ByteRange range) 
 void save_config(const AppConfig& config) {
     fs::create_directories(config.config_file.parent_path());
     replace_file(config.config_file, config.data.dump(2) + "\n");
-}
-
-void install_model(const AppConfig& config, std::string_view id) {
-    const auto catalog = model_profiles(config);
-    const auto& profile = lookup(catalog, id);
-    const ModelStore store(cache_directory(config));
-    const auto fetch = native_https_fetcher();
-    for (const auto& artifact : profile.artifacts) {
-        if (!store.locate(artifact)) (void)store.install(artifact, fetch);
-    }
 }
 
 } // namespace cyimagelab::app

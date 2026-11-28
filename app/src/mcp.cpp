@@ -1,8 +1,13 @@
 #include "services.hpp"
 
 #include <iostream>
+#ifdef _WIN32
 #include <process.h>
+#else
+#include <unistd.h>
+#endif
 
+#ifdef _WIN32
 int wmain(int argc, wchar_t** argv) {
     try {
         const auto tool = cyimagelab::app::executable_directory() / "CyImageLab-data/cytools";
@@ -37,3 +42,19 @@ int wmain(int argc, wchar_t** argv) {
         return 1;
     }
 }
+#else
+int main(int argc, char** argv) {
+    try {
+        const auto tool = cyimagelab::app::executable_directory() / "CyImageLab-data/cytools";
+        const auto python = tool / "runtime/bin/python3";
+        if (!std::filesystem::is_regular_file(python)) throw std::runtime_error("CyToolsCore runtime is missing.");
+        std::vector<std::string> values{python.string(), "-I", "-B", (tool / "tool.py").string()};
+        for (int i = 1; i < argc; ++i) values.emplace_back(argv[i]);
+        std::vector<char*> arguments;
+        for (auto& value : values) arguments.push_back(value.data());
+        arguments.push_back(nullptr);
+        execv(python.c_str(), arguments.data());
+        throw std::runtime_error("Could not start CyToolsCore.");
+    } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
+}
+#endif
