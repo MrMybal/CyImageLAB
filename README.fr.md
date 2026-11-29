@@ -42,7 +42,9 @@ Le manuel complet anglais et français utilise CyDoc 0.2.0 et s’ouvre directem
 
 ## Installation et compilation
 
-Téléchargez la [release 0.2.1](https://github.com/MrMybal/CyImageLAB/releases/tag/v0.2.1). Linux propose aussi un `.deb`, à installer avec `sudo apt install ./CyImageLab-0.2.1-linux-x64.deb`. CyInstaller utilise le mode GitHub HTTPS/SHA-256 sans signature de l’éditeur. Ce dépôt privé demande une connexion GitHub pour les téléchargements manuels ; les mises à jour en ligne nécessitent des assets lisibles sans authentification. Les installations 0.1.0 Ed25519 doivent suivre la [migration hors ligne](Documentation/Documentation.html#/fr/troubleshooting/update-migration).
+L’installateur conserve le nom `CyImageLab`. Windows propose `%LOCALAPPDATA%/Programs/CyImageLab` et le RUN Linux `~/.local/opt/CyImageLab`. Le setup permet un autre emplacement dédié et accessible en écriture. Les installations existantes conservent leur chemin enregistré. Consultez les [emplacements d’installation](Documentation/Documentation.html#/fr/troubleshooting/install-location) ; le DEB utilise son emplacement fixe de paquet.
+
+Téléchargez la [release 0.2.1](https://github.com/MrMybal/CyImageLAB/releases/tag/v0.2.1). Linux propose aussi un `.deb`, à installer avec `sudo apt install ./CyImageLab-0.2.1-linux-x64.deb`. CyInstaller utilise le mode GitHub HTTPS/SHA-256 sans signature de l’éditeur. Les mises à jour en ligne nécessitent des fichiers de release lisibles sans authentification. Pour un dépôt privé, téléchargez manuellement l’installateur hors ligne ou le portable complet avec une connexion GitHub. Les installations 0.1.0 Ed25519 doivent suivre la [migration hors ligne](Documentation/Documentation.html#/fr/troubleshooting/update-migration).
 
 Windows x64 : lancez `CyImageLab-0.2.1-win-x64-setup.exe`, ou extrayez `CyImageLab-0.2.1-win-x64-portable.zip` puis ouvrez `bin/CyImageLab.exe`.
 

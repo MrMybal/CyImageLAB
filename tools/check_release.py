@@ -10,6 +10,9 @@ version = sys.argv[2] if len(sys.argv) > 2 else '0.2.1'
 manifest = json.loads((root / 'cyinstaller.json').read_text(encoding='utf-8'))
 update = json.loads((root / 'update.json').read_text(encoding='utf-8'))
 assert manifest['app']['id'] == update['app_id'] == 'mrmybal.cyimagelab'
+assert manifest['app']['name'] == 'CyImageLab'
+assert manifest['install']['allow_custom_dir'] is True
+assert 'default_dir' not in manifest['install'], 'Keep the normal engine defaults and existing parent folders'
 assert update['version'] == version
 assert set(update['assets']) == {'win-x64', 'linux-x64'}
 assert manifest['signing'] == {'mode': 'github'}

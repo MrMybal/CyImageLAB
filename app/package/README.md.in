@@ -4,6 +4,8 @@
 
 Open `bin/CyImageLab.exe` on Windows, or `bin/CyImageLab` on Linux. Keep the complete directory together, including `CyImageLab-data` and `Documentation` inside `bin`.
 
+The Windows user installer defaults to `%LOCALAPPDATA%/Programs/CyImageLab`, and Linux RUN to `~/.local/opt/CyImageLab`. Setup allows another dedicated writable folder. Existing installations keep their recorded location. The DEB uses its fixed package-managed location. See [installation locations](bin/Documentation/Documentation.html#/en/troubleshooting/install-location) before moving an installed application; portable copies can be moved as a whole.
+
 Read the [English manual](bin/Documentation/Documentation.html#/en/overview) for your first analysis, comparisons, reports and troubleshooting. **Help → User manual** or **F1** opens the same reader.
 
 An autonomous portable archive includes `_cyinstall/portable.json` and `CyInstallerUpdate` (`.exe` on Windows). Settings, data, cache and logs remain under `UserData`; move the entire extracted folder to move that copy. Run its updater to maintain that copy. An installed copy uses the operating system's user profile instead.
@@ -18,4 +20,4 @@ The Vulkan loader is required at startup; GPU tools also need a Vulkan driver. M
 
 CyImageLab uses the MIT license. Keep the supplied `LICENCES` folder and the product notices in `share/CyImageLab`. See the [project and release notes](https://github.com/MrMybal/CyImageLAB) for source builds and updates.
 
-Updates use GitHub HTTPS and SHA-256 checks without a publisher signature. This private repository requires authenticated manual downloads; online updates require publicly accessible assets. See [migration and updates](bin/Documentation/Documentation.html#/en/troubleshooting/update-migration) before replacing 0.1.0. On Ubuntu, install the DEB using `sudo apt install ./CyImageLab-@PROJECT_VERSION@-linux-x64.deb`, without adding a publisher APT repository.
+Updates use GitHub HTTPS and SHA-256 checks without a publisher signature. Online updates require anonymously accessible release assets. If the repository is private, manually download the offline installer or full portable archive while signed in to GitHub. See [migration and updates](bin/Documentation/Documentation.html#/en/troubleshooting/update-migration) before replacing 0.1.0. On Ubuntu, install the DEB using `sudo apt install ./CyImageLab-@PROJECT_VERSION@-linux-x64.deb`, without adding a publisher APT repository.

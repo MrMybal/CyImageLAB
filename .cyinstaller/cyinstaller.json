@@ -7,7 +7,7 @@
     "publisher": "CyberAlien",
     "description": {
       "en": "Image forensics and investigation workspace",
-      "fr": "Atelier d\u00e2\u20ac\u2122investigation et d\u00e2\u20ac\u2122analyse forensique d\u00e2\u20ac\u2122images"
+      "fr": "Atelier d’investigation et d’analyse forensique d’images"
     }
   },
   "source": {
@@ -32,7 +32,8 @@
     "scopes": [
       "user"
     ],
-    "default_scope": "user"
+    "default_scope": "user",
+    "allow_custom_dir": true
   },
   "paths": {
     "config": "{localappdata}/CyImageLab",

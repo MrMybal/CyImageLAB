@@ -7,7 +7,7 @@ parent: overview
 order: 5
 previous: vision#local-models
 next:
-revision: 2
+revision: 3
 ---
 
 ## An image has no preview {#image-preview}
@@ -59,9 +59,15 @@ If the problem persists, report the application version, steps, analyzer diagnos
 
 Version 0.2.1 uses CyInstaller in explicit GitHub mode: HTTPS and SHA-256 integrity checks, without a publisher cryptographic signature. Use **Help → Check for updates** in an installed copy, or the updater bundled with a portable copy. Save work when asked to close; the updater preserves the copy's data and relaunches the application. A portable update belongs to that copy, even after moving its entire folder.
 
-The distribution repository is private. Download the offline installer or full portable ZIP from the release using your GitHub account; automatic checks and online downloads require anonymously accessible release assets. No GitHub token is stored in the application. The portable payload ZIP is for the updater; extract the full `-portable.zip` for normal use.
+Download the offline installer or full portable ZIP from the release. Online checks and downloads require anonymously accessible release assets. If the repository is private, download manually while signed in to GitHub. No GitHub token is stored in the application. The portable payload ZIP is for the updater; extract the full `-portable.zip` for normal use.
 
 On Ubuntu 24.04 x64, choose the `.run` user installer or the `.deb` system package. Install the downloaded Debian file with `sudo apt install ./CyImageLab-0.2.1-linux-x64.deb`; its dependencies are handled by APT. No publisher APT repository is added. Both formats use normal XDG user settings. Save `.cycase` files and original images in your own document folders.
+
+### Choose the installation folder {#install-location}
+
+The Windows user installer proposes `%LOCALAPPDATA%/Programs/CyImageLab`; the Linux `.run` proposes `~/.local/opt/CyImageLab`. Keep the final folder named `CyImageLab`, or choose another dedicated writable location in setup. Program Files is not required. The `.deb` uses its fixed package-managed `/opt/mrmybal.cyimagelab` location; choose `.run` when you need a custom Linux location.
+
+Changing the default for new installations does not relocate an existing installation. Its updater keeps the recorded destination. Do not rename the program folder or edit receipts or registry paths. If you need to change an installed location, back up settings, cases and source images, close the application, uninstall normally while retaining data, wait for the uninstaller to finish, then install into the chosen available folder and verify your data. A nonempty destination is not a reason to add an installer suffix. Portable copies can be moved as a whole, together with `_cyinstall` and `UserData`.
 
 ### Migrate from 0.1.0 {#update-migration}
 

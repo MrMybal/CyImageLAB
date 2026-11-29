@@ -7,7 +7,7 @@ parent: overview
 order: 5
 previous: vision#local-models
 next:
-sourceRevision: 2
+sourceRevision: 3
 ---
 
 ## Une image n’a pas d’aperçu {#image-preview}
@@ -59,9 +59,15 @@ Si le problème persiste, indiquez la version de l’application, les étapes, l
 
 La version 0.2.1 utilise CyInstaller en mode GitHub explicite : HTTPS et contrôles d’intégrité SHA-256, sans signature cryptographique de l’éditeur. Utilisez **Aide → Rechercher des mises à jour** dans une installation, ou l’outil de mise à jour fourni avec une copie portable. Enregistrez le travail lorsque la fermeture est demandée ; l’outil conserve les données de cette copie et relance l’application. La mise à jour portable reste propre à cette copie, même après déplacement de son dossier entier.
 
-Le dépôt de distribution est privé. Téléchargez l’installateur hors ligne ou le ZIP portable complet depuis la release avec votre compte GitHub ; les recherches et téléchargements en ligne demandent des fichiers de release accessibles sans authentification. Aucun jeton GitHub n’est enregistré dans l’application. Le ZIP portable-payload sert à l’updater ; pour utiliser l’application, extrayez le `-portable.zip` complet.
+Téléchargez l’installateur hors ligne ou le ZIP portable complet depuis la release. Les recherches et téléchargements en ligne demandent des fichiers de release accessibles sans authentification. Si le dépôt est privé, téléchargez manuellement avec une connexion GitHub. Aucun jeton GitHub n’est enregistré dans l’application. Le ZIP portable-payload sert à l’updater ; pour utiliser l’application, extrayez le `-portable.zip` complet.
 
 Sous Ubuntu 24.04 x64, choisissez l’installateur utilisateur `.run` ou le paquet système `.deb`. Installez le fichier Debian téléchargé avec `sudo apt install ./CyImageLab-0.2.1-linux-x64.deb` ; APT gère ses dépendances. Aucun dépôt APT éditeur n’est ajouté. Les deux formats utilisent les réglages utilisateur XDG habituels. Conservez les `.cycase` et les images originales dans vos dossiers de documents.
+
+### Choisir le dossier d’installation {#install-location}
+
+L’installateur utilisateur Windows propose `%LOCALAPPDATA%/Programs/CyImageLab` ; le `.run` Linux propose `~/.local/opt/CyImageLab`. Le dossier final porte le nom `CyImageLab` ; vous pouvez choisir un autre emplacement dédié et accessible en écriture dans le setup. Program Files n’est pas imposé. Le `.deb` utilise son emplacement fixe `/opt/mrmybal.cyimagelab` géré par le paquet ; choisissez le `.run` pour personnaliser l’emplacement sous Linux.
+
+Un changement de valeur par défaut pour les nouvelles installations ne déplace pas une installation existante. Son updater conserve la destination enregistrée. Ne renommez pas son dossier et ne modifiez ni les reçus ni les chemins du registre. Pour changer l’emplacement installé, sauvegardez réglages, enquêtes et images originales, fermez l’application, désinstallez normalement en conservant les données, attendez la fin de la désinstallation, puis installez dans le dossier disponible choisi et vérifiez vos données. Une cible non vide ne justifie pas l’ajout d’un suffixe d’installateur. Une copie portable peut être déplacée en entier avec `_cyinstall` et `UserData`.
 
 ### Migrer depuis la version 0.1.0 {#update-migration}
 

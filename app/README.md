@@ -117,13 +117,13 @@ Le contrat CyToolsCore couvre l’analyse par tâches et la description externe 
 
 ## Installation Windows avec CyInstaller
 
-Lancer `CyImageLab-<version>-win-x64-setup.exe`. L’installation se fait pour l’utilisateur courant et ajoute un raccourci **CyImageLab** au menu Démarrer. Choisir un dossier dédié, par défaut `%LOCALAPPDATA%/Programs/CyImageLab`.
+Lancer `CyImageLab-<version>-win-x64-setup.exe`. L’installation se fait pour l’utilisateur courant et ajoute un raccourci **CyImageLab** au menu Démarrer. Choisir un dossier dédié, par défaut `%LOCALAPPDATA%/Programs/CyImageLab`. `install.allow_custom_dir` est explicitement activé ; `install.default_dir` est omis pour conserver les parents habituels du moteur et le seul nom `CyImageLab` en dossier final. Le RUN Linux propose `~/.local/opt/CyImageLab`. Aucun suffixe d’intégration ne doit être ajouté. La [procédure de changement d’emplacement](../Documentation/Documentation.html#/fr/troubleshooting/install-location) conserve les données sans renommer artificiellement une installation gérée.
 
 Les réglages et modèles du profil Windows sont repris automatiquement, y compris lorsque l’ancienne version portable utilisait ce profil. Si elle utilisait un fichier `bin/CyImageLab-data/config.json` ou l’argument `--config`, conserver ce fichier. Pour migrer ses réglages vers le profil Windows, vérifier ses chemins relatifs et sauvegarder le fichier de profil existant avant de le remplacer. Les fichiers d’enquête `.cycase` restent à l’emplacement choisi à leur enregistrement.
 
 Dans une installation gérée, **Aide → Rechercher des mises à jour** lance une vérification. CyInstaller présente les notes et propose l’installation. CyImageLab demande d’enregistrer l’enquête avant de se fermer et confirme le bon démarrage de la version relancée. CyInstaller peut restaurer la version précédente après plusieurs démarrages sans confirmation.
 
-Le dépôt de distribution actuel est privé. Les fichiers sont téléchargés manuellement depuis la release et contrôlés par SHA-256, en mode GitHub sans signature de l’éditeur. Une installation en mode GitHub peut recevoir un nouvel installateur hors ligne ; pour la 0.1.0 Ed25519, suivez d’abord la procédure de migration conservant les données. La recherche en ligne réclame des fichiers de release accessibles sans authentification et les vérifications automatiques sont désactivées pour ce paquet.
+Les fichiers de la release sont contrôlés par SHA-256, en mode GitHub sans signature de l’éditeur. Si le dépôt est privé, téléchargez manuellement l’installateur hors ligne ou le portable complet avec une connexion GitHub. Une installation en mode GitHub peut recevoir un nouvel installateur hors ligne ; pour la 0.1.0 Ed25519, suivez d’abord la procédure de migration conservant les données. La recherche en ligne réclame des fichiers de release accessibles sans authentification et les vérifications automatiques sont désactivées pour ce paquet.
 
 Pour utiliser le ZIP portable, l’extraire dans un nouveau dossier et démarrer `bin/CyImageLab.exe`. Les licences figurent dans `LICENCES`, dans les notices du produit et dans les métadonnées des dépendances Python. Le paquet Visual Studio contient les DLL redistribuables Microsoft Visual C++ utilisées par le transport natif de CyToolsCore.
 
@@ -140,7 +140,7 @@ cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG
 
 Générez la partie Linux avec le moteur Linux depuis WSL et le staging Linux : `.run`, `.deb` et portable sont déclarés dans le manifeste. Assemblez les assets des deux systèmes, régénérez le `release-manifest` commun et `SHA256SUMS.txt`. Publiez aussi les moteurs et les payloads portables. Aucun `update.json.sig` n’est produit en mode GitHub.
 
-La publication se fait localement sans GitHub Actions. Le dépôt reste privé : les paquets hors ligne fonctionnent, tandis que les recherches et téléchargements de mises à jour en ligne nécessitent des assets accessibles sans authentification. La [migration depuis la confiance Ed25519](../Documentation/Documentation.html#/fr/troubleshooting/update-migration) passe par une désinstallation standard conservant les données et le nouvel installateur ; ne forcez pas la confiance GitHub dans l’ancien état.
+La publication se fait localement sans GitHub Actions. Les recherches et téléchargements de mises à jour en ligne nécessitent des assets accessibles sans authentification ; un dépôt privé demande un téléchargement manuel authentifié des paquets hors ligne. La [migration depuis la confiance Ed25519](../Documentation/Documentation.html#/fr/troubleshooting/update-migration) passe par une désinstallation standard conservant les données et le nouvel installateur ; ne forcez pas la confiance GitHub dans l’ancien état.
 
 ## Paramètres et modèles locaux
 

@@ -5,6 +5,8 @@
 
 ### Changed
 
+- Paquetage 0.2.1 corrigé le 2026-11-29 : choix explicite du dossier d’installation, emplacements habituels conservés et binaires applicatifs inchangés.
+
 - Moteur CyInstaller actualisé, mode GitHub HTTPS/SHA-256 explicite sans clé et paquets Windows/Linux cohérents.
 - Installateur Debian avec dépendances système, sans dépôt APT éditeur.
 - Procédure de migration hors ligne depuis les anciennes installations Ed25519, en conservant les données.
