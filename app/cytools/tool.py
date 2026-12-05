@@ -180,7 +180,64 @@ def main(argv):
     if len(argv) == 2 and argv[0] == '--download-model':
         return subprocess.run([str(WORKER), *argv, config], check=False).returncode
     fixed = ()
+    gateway = None
+    documents = None
+    if '--mcp-config' in argv:
+        index = argv.index('--mcp-config')
+        if index + 1 == len(argv):
+            raise ValueError('--mcp-config requires a JSON file.')
+        source = Path(argv[index + 1]).resolve(strict=True)
+        settings = json.loads(source.read_text(encoding='utf-8-sig'))
+        if not isinstance(settings, dict):
+            raise ValueError('MCP configuration must be an object.')
+        settings = dict(settings)
+        registrations = settings.pop('documentationResources', {})
+        if not isinstance(registrations, dict):
+            raise ValueError('documentationResources must map registered URIs to local files.')
+        if any(not isinstance(uri, str) or not isinstance(path, str) for uri, path in registrations.items()):
+            raise ValueError('Documentation resource URIs and file paths must be strings.')
+        documents = {uri: (source.parent / path).resolve(strict=True) for uri, path in registrations.items()}
+        gateway = settings
+        argv = argv[:index] + argv[index + 2:]
+    native_gateway_options = any(flag in argv for flag in ('--mcp-catalog', '--documentation-index', '--connect'))
+    default_gateway = gateway is None and not native_gateway_options and any(
+        command in argv for command in ('mcp', 'serve', '--stdio'))
+    if '--app-documentation' in argv or default_gateway:
+        if gateway is not None:
+            raise ValueError('Use either --app-documentation or --mcp-config.')
+        argv = [arg for arg in argv if arg != '--app-documentation']
+        manual = ROOT.parents[1] / 'Documentation/Documentation.html'
+        gateway = {'documentation': [
+            {'id': 'ai-guide', 'title': 'CyImageLab AI guide', 'kind': 'ai', 'format': 'markdown',
+             'uri': 'app://cyimagelab/documentation/ai', 'mimeType': 'text/markdown', 'language': 'en'},
+            {'id': 'mcp-reference', 'title': 'CyImageLab MCP reference', 'kind': 'app', 'format': 'markdown',
+             'uri': 'app://cyimagelab/documentation/mcp', 'mimeType': 'text/markdown', 'language': 'en'},
+            {'id': 'manual-en', 'title': 'CyImageLab full manual', 'kind': 'app', 'format': 'cydoc',
+             'uri': manual.as_uri() + '#/en/overview', 'language': 'en'},
+            {'id': 'manual-fr', 'title': 'Manuel complet CyImageLab', 'kind': 'app', 'format': 'cydoc',
+             'uri': manual.as_uri() + '#/fr/overview', 'language': 'fr'}]}
+        documents = {'app://cyimagelab/documentation/ai': ROOT / 'AgentGuide.md',
+                     'app://cyimagelab/documentation/mcp': ROOT / 'MCP.md'}
+        # Native CLI options and application configuration cannot configure the same gateway twice.
+        if '--code-mode' in argv:
+            gateway['codeMode'] = True
+            argv.remove('--code-mode')
+    if gateway is not None and gateway.get('mode', 'deferred') != 'direct':
+        from cytools_core.transports._native import library
+        gateway.setdefault('codeMode', json.loads(library().cytools_native_info())['codeMode'])
+        if '--no-code-mode' in argv:
+            gateway['codeMode'] = False
+            argv.remove('--no-code-mode')
+        if '--no-documentation' in argv:
+            gateway['documentation'] = []
+            documents = None
+            argv.remove('--no-documentation')
     if argv and argv[0] == '--stdio':
+        if '--code-mode' in argv:
+            if gateway is None:
+                gateway = {}
+            gateway['codeMode'] = True
+            argv.remove('--code-mode')
         if len(argv) > 3:
             raise ValueError('Usage: CyImageLabMCP --stdio [IMAGE [REFERENCE]]')
         fixed = tuple(Path(value).resolve() for value in argv[1:])
@@ -194,8 +251,13 @@ def main(argv):
         else:
             profile = Path(os.environ.get('XDG_DATA_HOME', str(Path.home() / '.local/share'))) / 'CyImageLab/CyToolsCore'
         argv += ['--data-dir', str(profile)]
-    return run_cli(lambda data_dir, **options: create_runtime(data_dir, config=config, fixed=fixed, **options),
-                   argv or ['--help'])
+    status = run_cli(lambda data_dir, **options: create_runtime(data_dir, config=config, fixed=fixed, **options),
+                     argv or ['--help'], gateway=gateway, documentation_resources=documents)
+    if '--help' in argv or '-h' in argv:
+        print('CyImageLab options: --config FILE, --stdio [IMAGE [REFERENCE]], --app-documentation, --mcp-config FILE, '
+              '--no-code-mode, --no-documentation. MCP defaults: embedded Code Mode when built, lazy documentation index.',
+              flush=True)
+    return status
 
 
 if __name__ == '__main__':

@@ -12,11 +12,16 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--assets', required=True, type=Path)
 parser.add_argument('--previous-assets', required=True, type=Path)
 parser.add_argument('--temp', type=Path)
+parser.add_argument('--version', default='0.2.2')
+parser.add_argument('--previous-version', default='0.2.1')
 args = parser.parse_args()
 assets, previous = args.assets.resolve(), args.previous_assets.resolve()
 windows = os.name == 'nt'
 platform, extension = ('win-x64', '.exe') if windows else ('linux-x64', '')
-filename = f'CyImageLab-0.2.1-{platform}-setup' + ('.exe' if windows else '.run')
+filename = f'CyImageLab-{args.version}-{platform}-setup' + ('.exe' if windows else '.run')
+previous_filename = f'CyImageLab-{args.previous_version}-{platform}-setup' + ('.exe' if windows else '.run')
+parts = list(map(int, args.version.split('.')))
+future_version = '.'.join(map(str, [*parts[:-1], parts[-1] + 1]))
 
 with TemporaryDirectory(prefix='locations-', dir=args.temp) as temporary:
     root = Path(temporary).resolve()
@@ -58,17 +63,17 @@ with TemporaryDirectory(prefix='locations-', dir=args.temp) as temporary:
             assert final['code'] == result.returncode, final
             return final
         setup_args = ['--silent'] + ([] if scenario == 'default' else ['--dir',str(installed)])
-        run((previous if scenario == 'existing' else assets)/filename, *setup_args)
+        run(previous/previous_filename if scenario == 'existing' else assets/filename, *setup_args)
         engine = installed/('_cyinstall/cyinstall'+extension)
         app = installed/('bin/CyImageLab'+extension)
         try:
             assert installed.name == 'CyImageLab' and engine.is_file()
             if scenario == 'existing':
-                # A same-version setup refuses reinstalling; the updater below must retain this path.
-                run(assets/filename, '--silent', expected=(18,))
+                # The newer setup updates in place; a healthy same-version setup reports 18.
+                run(assets/filename, '--silent', expected=(18,) if args.previous_version == args.version else (0,))
             marker = json.loads((installed/'_cyinstall/app-install.json').read_text(encoding='utf-8'))
             assert Path(marker['install_dir']).resolve() == installed.resolve()
-            assert marker['version'] == '0.2.1'
+            assert marker['version'] == args.version
             manifest = json.loads((installed/'_cyinstall/cyinstaller.json').read_text(encoding='utf-8'))
             assert manifest['app']['name'] == 'CyImageLab' and manifest['signing'] == {'mode':'github'}
             if windows:
@@ -92,23 +97,23 @@ with TemporaryDirectory(prefix='locations-', dir=args.temp) as temporary:
             run(app,'--smoke-test')
             print('PASS',scenario,'installation, shortcut/name and application startup',flush=True)
             # Only this isolated feed advertises a test version to exercise file replacement.
-            # Published application binaries and packages keep version 0.2.1.
-            feed = case/'releases/MrMybal/CyImageLAB/v0.2.2'
+            # Published binaries keep their real version; the future version exists only in this test feed.
+            feed = case/f'releases/MrMybal/CyImageLAB/v{future_version}'
             feed.mkdir(parents=True)
             for file in assets.iterdir():
                 if file.is_file(): shutil.copy2(file,feed/file.name)
             metadata = json.loads((feed/'update.json').read_text(encoding='utf-8'))
-            metadata['version'] = '0.2.2'
+            metadata['version'] = future_version
             (feed/'update.json').write_text(json.dumps(metadata),encoding='utf-8')
             update_env = {**env,'CYI_RELEASES_DIR':str(case/'releases')}
-            cli('update','--version','0.2.2','--download-only',expected=(102,),process_env=update_env)
-            cli('update','--version','0.2.2','--apply',process_env=update_env)
+            cli('update','--version',future_version,'--download-only',expected=(102,),process_env=update_env)
+            cli('update','--version',future_version,'--apply',process_env=update_env)
             cli('startup'); cli('confirm'); cli('verify')
             assert Path(json.loads((installed/'_cyinstall/app-install.json').read_text())['install_dir']).resolve() == installed.resolve()
             if scenario != 'default': assert not default.exists(), 'Existing custom installation was relocated'
             run(app,'--smoke-test')
             cli('rollback')
-            assert json.loads((installed/'_cyinstall/app-install.json').read_text())['version'] == '0.2.1'
+            assert json.loads((installed/'_cyinstall/app-install.json').read_text())['version'] == args.version
             assert sentinel.read_text() == 'Preserve settings and evidence'
             print('PASS',scenario,'location, shortcut/name, startup, test-feed update, rollback and unchanged destination',flush=True)
         finally:

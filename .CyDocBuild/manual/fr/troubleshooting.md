@@ -7,7 +7,7 @@ parent: overview
 order: 5
 previous: vision#local-models
 next:
-sourceRevision: 3
+sourceRevision: 4
 ---
 
 ## Une image n’a pas d’aperçu {#image-preview}
@@ -51,17 +51,17 @@ Vérifiez le dossier de destination et le droit d’écriture, choisissez un nou
 
 ## Un job MCP échoue ou son rapport disparaît {#mcp}
 
-Vérifiez le chemin de `CyImageLabMCP.exe` et l’argument `mcp`, puis l’accès au chemin de l’image sur la machine hébergeant l’outil. Avec `--stdio`, les chemins d’entrée sont fixés au démarrage. Interrogez `cy_get_job` jusqu’à la fin et conservez le résultat avec `cy_export_job` avant que `cy_finish_task` libère les fichiers. La réussite fournit un rapport JSON exporté avec les résultats des tâches demandées.
+Vérifiez le chemin de `CyImageLabMCP.exe` et l’argument `mcp`, puis l’accès au chemin de l’image sur la machine hébergeant l’outil. Avec `--stdio`, les chemins d’entrée sont fixés au démarrage. Interrogez `jobs.get_job` jusqu’à la fin et conservez le résultat avec `artifacts.export_job` avant que `tasks.finish_task` libère les fichiers. La réussite fournit un rapport JSON exporté avec les résultats des tâches demandées.
 
 Si le problème persiste, indiquez la version de l’application, les étapes, le diagnostic de l’analyseur et un exemple partageable dans le [suivi des problèmes](https://github.com/MrMybal/CyImageLAB/issues). Retirez le contenu privé et les identifiants secrets du signalement.
 
 ## Installation et mises à jour {#updates}
 
-La version 0.2.1 utilise CyInstaller en mode GitHub explicite : HTTPS et contrôles d’intégrité SHA-256, sans signature cryptographique de l’éditeur. Utilisez **Aide → Rechercher des mises à jour** dans une installation, ou l’outil de mise à jour fourni avec une copie portable. Enregistrez le travail lorsque la fermeture est demandée ; l’outil conserve les données de cette copie et relance l’application. La mise à jour portable reste propre à cette copie, même après déplacement de son dossier entier.
+La version 0.2.2 utilise CyInstaller en mode GitHub explicite : HTTPS et contrôles d’intégrité SHA-256, sans signature cryptographique de l’éditeur. Utilisez **Aide → Rechercher des mises à jour** dans une installation, ou l’outil de mise à jour fourni avec une copie portable. Enregistrez le travail lorsque la fermeture est demandée ; l’outil conserve les données de cette copie et relance l’application. La mise à jour portable reste propre à cette copie, même après déplacement de son dossier entier.
 
 Téléchargez l’installateur hors ligne ou le ZIP portable complet depuis la release. Les recherches et téléchargements en ligne demandent des fichiers de release accessibles sans authentification. Si le dépôt est privé, téléchargez manuellement avec une connexion GitHub. Aucun jeton GitHub n’est enregistré dans l’application. Le ZIP portable-payload sert à l’updater ; pour utiliser l’application, extrayez le `-portable.zip` complet.
 
-Sous Ubuntu 24.04 x64, choisissez l’installateur utilisateur `.run` ou le paquet système `.deb`. Installez le fichier Debian téléchargé avec `sudo apt install ./CyImageLab-0.2.1-linux-x64.deb` ; APT gère ses dépendances. Aucun dépôt APT éditeur n’est ajouté. Les deux formats utilisent les réglages utilisateur XDG habituels. Conservez les `.cycase` et les images originales dans vos dossiers de documents.
+Sous Ubuntu 24.04 x64, choisissez l’installateur utilisateur `.run` ou le paquet système `.deb`. Installez le fichier Debian téléchargé avec `sudo apt install ./CyImageLab-0.2.2-linux-x64.deb` ; APT gère ses dépendances. Aucun dépôt APT éditeur n’est ajouté. Les deux formats utilisent les réglages utilisateur XDG habituels. Conservez les `.cycase` et les images originales dans vos dossiers de documents.
 
 ### Choisir le dossier d’installation {#install-location}
 

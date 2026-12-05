@@ -1,3 +1,4 @@
+option(CYIMAGELAB_TEST_CODE_MODE "Exercise Code Mode in the packaged MCP integration test" ON)
 foreach(locale "" ".fr")
     configure_file("package/README${locale}.md.in" "${CMAKE_CURRENT_BINARY_DIR}/package/README${locale}.md" @ONLY)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/package/README${locale}.md" DESTINATION . COMPONENT CyImageLabApp)
@@ -14,7 +15,7 @@ endif()
 
 set(CYIMAGELAB_CYUI_SOURCE_DIR "" CACHE PATH "CyUI source checkout")
 set(CYIMAGELAB_CYTOOLS_SOURCE_DIR "" CACHE PATH "CyToolsCore checkout containing the Windows wheel")
-set(cytools_version "0.14.1+vision.1")
+set(cytools_version "0.14.1+vision.2")
 set(CYIMAGELAB_CYTOOLS_WHEEL
     "${CYIMAGELAB_CYTOOLS_SOURCE_DIR}/dist/cytools_core-${cytools_version}-py3-none-win_amd64.whl"
     CACHE FILEPATH "CyToolsCore Windows x64 wheel with native vision providers")
@@ -126,8 +127,13 @@ if(CYIMAGELAB_BUILD_TESTS)
     add_test(NAME cyimagelab.app.vision COMMAND "${CYIMAGELAB_CYTOOLS_PYTHON}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/vision_fixture.py" "$<TARGET_FILE:cyimagelab_app_tests>")
     add_test(NAME cyimagelab.app.mcp COMMAND "${CYIMAGELAB_CYTOOLS_PYTHON}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/mcp_fixture.py" "$<TARGET_FILE:cyimagelab_mcp>")
-    set_tests_properties(cyimagelab.app.vision cyimagelab.app.mcp PROPERTIES TIMEOUT 45)
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/mcp_fixture.py" "$<TARGET_FILE:cyimagelab_mcp>"
+        $<$<NOT:$<BOOL:${CYIMAGELAB_TEST_CODE_MODE}>>:--without-code-mode>)
+    add_test(NAME cyimagelab.app.native COMMAND "${CYIMAGELAB_CYTOOLS_PYTHON}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/native_host_fixture.py"
+        "$<TARGET_FILE_DIR:cyimagelab_mcp>/CyImageLab-data/cytools")
+    set_tests_properties(cyimagelab.app.native PROPERTIES TIMEOUT 45)
+    set_tests_properties(cyimagelab.app.vision cyimagelab.app.mcp PROPERTIES TIMEOUT 90)
     set(CYIMAGELAB_TEST_CYMODELHUB_SERVICE "" CACHE FILEPATH "CyModelHub service executable for the isolated integration test")
     if(CYIMAGELAB_TEST_CYMODELHUB_SERVICE)
         add_test(NAME cyimagelab.app.modelhub COMMAND "${CYIMAGELAB_CYTOOLS_PYTHON}"
@@ -176,10 +182,11 @@ install(DIRECTORY "${engine_data}/Documentation"
     DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT CyImageLabApp)
 set(cytools_install "${CMAKE_INSTALL_BINDIR}/CyImageLab-data/cytools")
 install(FILES "${cytools_source}/CyTool.json" "${cytools_source}/tool.py"
+    "${cytools_source}/AgentGuide.md" "${cytools_source}/MCP.md" "${cytools_source}/mcp.example.json"
     DESTINATION "${cytools_install}" COMPONENT CyImageLabApp)
 install(DIRECTORY "${cytools_runtime}" DESTINATION "${cytools_install}" COMPONENT CyImageLabApp)
 install(DIRECTORY "${cytools_runtime}/site-packages/cytools_core/native/LICENCES/"
-    DESTINATION LICENCES COMPONENT CyImageLabApp)
+    DESTINATION LICENCES/CyToolsCore COMPONENT CyImageLabApp)
 install(FILES "${cytools_runtime}/site-packages/cytools_core-${cytools_version}.dist-info/licenses/LICENSE"
     DESTINATION LICENCES RENAME CyToolsCore-MIT.txt COMPONENT CyImageLabApp)
 install(FILES "${cytools_runtime}/LICENSE.txt" DESTINATION LICENCES RENAME CPython.txt COMPONENT CyImageLabApp)

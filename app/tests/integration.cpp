@@ -112,7 +112,8 @@ void check_desktop(const fs::path& executable, const fs::path& config, const fs:
     check(WaitForSingleObject(process.info.hProcess, 400) == WAIT_TIMEOUT && IsWindow(search.found),
           "The application failed during startup.");
     PostMessageW(search.found, WM_CLOSE, 0, 0);
-    check(WaitForSingleObject(process.info.hProcess, 5000) == WAIT_OBJECT_0, "The application did not close.");
+    // Closing joins background services; concurrent GPU/vision tests can delay them.
+    check(WaitForSingleObject(process.info.hProcess, 15000) == WAIT_OBJECT_0, "The application did not close.");
     DWORD status = 1;
     check(GetExitCodeProcess(process.info.hProcess, &status) != 0 && status == 0, "The application failed.");
 }

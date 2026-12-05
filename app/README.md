@@ -37,7 +37,7 @@ cmake -S . -B out/desktop -G Ninja -DCMAKE_BUILD_TYPE=Release `
   -DCYIMAGELAB_BUILD_APP=ON `
   -DCYIMAGELAB_CYUI_SOURCE_DIR="$env:CYUI_SOURCE_DIR" `
   -DCYIMAGELAB_CYTOOLS_SOURCE_DIR="$env:CYTOOLS_SOURCE_DIR" `
-  -DCYIMAGELAB_CYTOOLS_WHEEL="$PWD/out/cytoolscore-vision-wheels/cytools_core-0.14.1+vision.1-py3-none-win_amd64.whl"
+  -DCYIMAGELAB_CYTOOLS_WHEEL="$PWD/out/cytoolscore-vision-wheels/cytools_core-0.14.1+vision.2-py3-none-win_amd64.whl"
 cmake --build out/desktop
 ctest --test-dir out/desktop --output-on-failure
 cmake --install out/desktop --prefix out/desktop-install --component CyImageLabApp
@@ -46,7 +46,7 @@ cmake --install out/desktop --prefix out/desktop-install --component CyImageLabA
 
 Conserver `CyImageLab-data` et `Documentation` à côté des exécutables. Ouvrir le manuel avec **Aide → Manuel utilisateur** ou **F1**. Le paquet autonome de base utilise Direct3D 11 et les codecs Windows installés en complément du décodeur du moteur. ImageMagick peut étendre cette couverture. Le support RAW capteur, HEIF, code-barres et GPU suit les options CMake et les dépendances du moteur. Les décodeurs peuvent exposer des frames supplémentaires dans **Affichage → Frame**.
 
-L’option `CYIMAGELAB_BUILD_APP` est désactivée par défaut. Le moteur et le module CyUI peuvent être intégrés séparément. La compilation de l’application utilise le wheel Windows x64 de CyToolsCore `0.14.1+vision.1` et un environnement CPython Windows x64 avec ses dépendances. Le script prépare une copie du commit de référence de CyToolsCore, applique [le correctif de vision](cytools/cytoolscore-vision.patch), puis construit le wheel. CyToolsCore intègre CyMCPSDK pendant cette étape. Une fois le wheel préparé, CMake n’a besoin que de CyToolsCore et de son environnement Python pour ce runtime. `CYIMAGELAB_CYTOOLS_WHEEL` et `CYIMAGELAB_CYTOOLS_PYTHON` définissent leurs emplacements. Le Python privé est livré dans `CyImageLab-data/cytools/runtime`.
+L’option `CYIMAGELAB_BUILD_APP` est désactivée par défaut. Le moteur et le module CyUI peuvent être intégrés séparément. La compilation de l’application utilise le wheel Windows x64 de CyToolsCore `0.14.1+vision.2` et un environnement CPython Windows x64 avec ses dépendances. Le script prépare une copie du commit de référence de CyToolsCore, applique [le correctif de vision](cytools/cytoolscore-vision.patch), puis construit le wheel. CyToolsCore intègre CyMCPSDK pendant cette étape. Une fois le wheel préparé, CMake n’a besoin que de CyToolsCore et de son environnement Python pour ce runtime. `CYIMAGELAB_CYTOOLS_WHEEL` et `CYIMAGELAB_CYTOOLS_PYTHON` définissent leurs emplacements. Le Python privé est livré dans `CyImageLab-data/cytools/runtime`.
 
 ## Compiler sous Linux
 
@@ -62,7 +62,7 @@ cmake -S . -B out/linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCYIMAGELAB_CYUI_SOURCE_DIR="$CYUI_SOURCE_DIR" \
   -DCYIMAGELAB_CYMODELHUB_SOURCE_DIR="$CYMODELHUB_SOURCE_DIR" \
   -DCYIMAGELAB_CYTOOLS_PYTHON="$(command -v python)" \
-  -DCYIMAGELAB_CYTOOLS_WHEEL="$PWD/out/linux-wheels/cytools_core-0.14.1+vision.1-py3-none-linux_x86_64.whl"
+  -DCYIMAGELAB_CYTOOLS_WHEEL="$PWD/out/linux-wheels/cytools_core-0.14.1+vision.2-py3-none-linux_x86_64.whl"
 cmake --build out/linux
 ctest --test-dir out/linux --output-on-failure
 cmake --install out/linux --prefix out/linux-install --component CyImageLabApp
@@ -78,7 +78,7 @@ Le chargeur Vulkan est requis au démarrage de cette compilation ; les outils GP
 
 ### Installer ou utiliser le portable Linux
 
-Rendre `CyImageLab-0.2.1-linux-x64-setup.run` exécutable avec `chmod +x`, puis le lancer. Pour le portable, extraire `CyImageLab-0.2.1-linux-x64-portable.zip` avec un outil conservant les permissions Unix, puis démarrer `bin/CyImageLab`. Le paquet cible Ubuntu 24.04 / glibc 2.39+ en x64. Le raccourci du menu des applications est créé par l’installateur.
+Rendre `CyImageLab-0.2.2-linux-x64-setup.run` exécutable avec `chmod +x`, puis le lancer. Pour le portable, extraire `CyImageLab-0.2.2-linux-x64-portable.zip` avec un outil conservant les permissions Unix, puis démarrer `bin/CyImageLab`. Le paquet cible Ubuntu 24.04 / glibc 2.39+ en x64. Le raccourci du menu des applications est créé par l’installateur.
 
 Les éditions portables Windows et Linux placent leurs réglages, données, cache et journaux sous `UserData`. Leur `_cyinstall` et le lanceur `CyInstallerUpdate` restent avec la copie. Le dossier entier peut être déplacé. Une installation Linux ordinaire utilise `$XDG_CONFIG_HOME/CyImageLab/config.json`, ou `~/.config/CyImageLab/config.json` ; les données MCP utilisent `$XDG_DATA_HOME/CyImageLab/CyToolsCore`, ou `~/.local/share/CyImageLab/CyToolsCore`.
 
@@ -92,7 +92,19 @@ Le catalogue et les requêtes de vision utilisent l’API native de CyToolsCore.
 
 ## Utiliser le serveur MCP local
 
-Le client MCP lance `CyImageLabMCP.exe` avec la commande `mcp`. CyToolsCore présente l’opération `analyze_image` sous le nom `op_analyze_image`. Elle reçoit le chemin local de l’image, une référence facultative, les tâches et la frame. CyToolsCore importe les fichiers dans la tâche et retourne l’identifiant du job. `cy_get_job` permet de lire les résultats et `cy_export_job` de conserver le rapport JSON avant `cy_finish_task`. Le rapport contient les constats, les champs et les dimensions des cartes.
+L’intégration utilise **CyMCPSDK 0.8.0** dans le wheel privé **CyToolsCore 0.14.1+vision.2**. La découverte différée est le mode par défaut : `cy_tools_search` recherche les fonctions et expose leurs catégories avec `view:"categories"`, `cy_tools_describe` charge un schéma, puis `cy_tools_call` appelle la fonction choisie. Les préfixes sont `image`, `communication`, `tool`, `runtime`, `models`, `jobs`, `tasks` et `artifacts`.
+
+Le [guide IA](cytools/AgentGuide.md) et la [référence MCP avec exemples](cytools/MCP.md) décrivent le grep natif paginé, les ressources privées, Code Mode et la documentation à la demande. Les anciens clients peuvent conserver leurs commandes avec `mcp --mcp-catalog direct`. Dans le mode par défaut, leurs équivalents sont `image.analyze_image`, `jobs.get_job`, `artifacts.export_job` et `tasks.finish_task`, à appeler via `cy_tools_call`.
+
+La construction du wheel active `CYMCP_BUILD_CODE_MODE=ON` et lie `CyMCP::CodeMode`. `build_vision_core.py --without-code-mode` retire ce module ; `--test` compile les tests natifs et les exécute en parallèle. Ajouter `--quickjs-source PATH` et `--curl-root PATH` pour une compilation hors ligne. `--insight` active CyInsightLib 0.1.1 ; `--insight-source PATH` fournit sa copie locale. Les sources Git du Core et du SDK sont extraites à des commits figés ; les modifications des dépôts voisins ne sont pas compilées.
+
+Au lancement, Code Mode est actif par défaut si le moteur est compilé et expose `cy_tools_execute`. `--no-code-mode` le désactive. Un wheel sans moteur conserve automatiquement `ToolGateway`. L’index documentaire actif par défaut expose le guide et la référence comme ressources lisibles et indexe le manuel CyDoc bilingue. `--mcp-config FILE` permet un index personnalisé et des ressources locales explicitement choisies ; voir [mcp.example.json](cytools/mcp.example.json). Aucun document n’est chargé pendant la découverte. `--no-documentation` désactive l’index. Les clients CLI passent par leur connexion MCP native ; un attachement dynamique dépend de l’adaptateur réellement utilisé.
+
+`CYTOOLS_TRACE_FILE` demande une capture facultative dans une compilation instrumentée. L’application possède une seule session, fermée après les hôtes et leurs workers. Les noms de traces sont statiques ; paramètres, scripts, liens et résultats restent hors capture. Le grep et JavaScript s’exécutent dans le SDK natif, sans processus auxiliaire pour ces fonctions. Le runtime Python existant reste responsable des tâches et de leurs workers d’analyse. Windows et Linux gardent leur hôte de bureau ; Android est limité au moteur et à la passerelle C++ portables, sans prétendre fournir cet hôte de bureau.
+
+Pour tester un wheel compilé sans Code Mode, configurer l’application avec `-DCYIMAGELAB_TEST_CODE_MODE=OFF`, puis lancer `ctest --test-dir out/desktop --output-on-failure --parallel 4`. Les tests couvrent découverte, catégories, documents différés, grep paginé, appels simples, export et nettoyage ; la variante avec le module ajoute une chaîne de plusieurs API.
+
+Le client MCP lance `CyImageLabMCP.exe` avec la commande `mcp`. La découverte `cy_tools_search` permet de trouver `image.analyze_image`, à appeler via `cy_tools_call`. Elle reçoit le chemin local de l’image, une référence facultative, les tâches et la frame. CyToolsCore importe les fichiers dans la tâche et retourne l’identifiant du job. `jobs.get_job` permet de lire les résultats et `artifacts.export_job` de conserver le rapport JSON avant `tasks.finish_task`. Le rapport contient les constats, les champs et les dimensions des cartes.
 
 ~~~json
 {
@@ -105,10 +117,10 @@ Le client MCP lance `CyImageLabMCP.exe` avec la commande `mcp`. CyToolsCore pré
 }
 ~~~
 
-Exemple d’arguments pour `op_analyze_image`.
+Exemple d’appel de l’analyse via `cy_tools_call`.
 
 ~~~json
-{"parameters":{"image":"D:/images/source.jpg","tasks":["metadata","manipulation","forensic"],"frame":0}}
+{"name":"cy_tools_call","arguments":{"name":"image.analyze_image","arguments":{"parameters":{"image":"D:/images/source.jpg","tasks":["metadata","manipulation","forensic"],"frame":0}}}}
 ~~~
 
 Avec `--stdio IMAGE [REFERENCE]`, l’opérateur fixe les fichiers au démarrage et le client fournit seulement `tasks` et `frame` dans `parameters`. Les transports et commandes supplémentaires de CyToolsCore sont accessibles via `CyImageLabMCP.exe --help`.
@@ -135,7 +147,7 @@ Le moteur est épinglé dans [.cyinstaller/engine.lock.json](../.cyinstaller/eng
 cmake --install out/desktop --prefix out/stage --component CyImageLabApp
 cyinstall manifest validate .cyinstaller/cyinstaller.json
 cyinstall release --manifest .cyinstaller/cyinstaller.json --changelog CHANGELOG.md `
-  --app-dir out/stage --version 0.2.1 --out out/release-0.2.1/assets --no-websetup
+  --app-dir out/stage --version 0.2.2 --out out/release-0.2.2/assets --no-websetup
 ~~~
 
 Générez la partie Linux avec le moteur Linux depuis WSL et le staging Linux : `.run`, `.deb` et portable sont déclarés dans le manifeste. Assemblez les assets des deux systèmes, régénérez le `release-manifest` commun et `SHA256SUMS.txt`. Publiez aussi les moteurs et les payloads portables. Aucun `update.json.sig` n’est produit en mode GitHub.

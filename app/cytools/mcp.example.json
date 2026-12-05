@@ -1,0 +1,26 @@
+{
+  "mode": "deferred",
+  "codeMode": true,
+  "documentation": [
+    {
+      "id": "ai-guide",
+      "title": "CyImageLab AI guide",
+      "uri": "app://cyimagelab/documentation/ai",
+      "kind": "ai",
+      "format": "markdown",
+      "mimeType": "text/markdown",
+      "language": "en"
+    },
+    {
+      "id": "app-manual",
+      "title": "Full application documentation (replace this example URL)",
+      "uri": "https://docs.example.invalid/Documentation.html#/en/overview",
+      "kind": "app",
+      "format": "cydoc",
+      "mimeType": "text/html"
+    }
+  ],
+  "documentationResources": {
+    "app://cyimagelab/documentation/ai": "AgentGuide.md"
+  }
+}

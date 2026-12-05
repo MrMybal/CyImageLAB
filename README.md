@@ -8,7 +8,7 @@
     <td width="400" align="center" valign="middle"><strong>Image forensics</strong></td>
     <td width="300" align="right" valign="top">
       <p><sub>Application and library license</sub><br><a href="LICENSE"><strong>MIT</strong></a></p>
-      <p><sub>Source version</sub><br><a href="VERSION.md"><strong>0.2.1</strong></a><br>Desktop update</p>
+      <p><sub>Source version</sub><br><a href="VERSION.md"><strong>0.2.2</strong></a><br>Desktop update</p>
       <p><sub>Desktop targets</sub><br>Windows x64 · Linux x64</p>
     </td>
   </tr>
@@ -44,11 +44,11 @@ The complete English and French manual uses CyDoc 0.2.0 and opens directly from 
 
 The installer keeps the product name `CyImageLab`. Windows defaults to `%LOCALAPPDATA%/Programs/CyImageLab`; Linux RUN defaults to `~/.local/opt/CyImageLab`. Setup allows another dedicated writable location. Existing installations retain their recorded path. See [installation locations](Documentation/Documentation.html#/en/troubleshooting/install-location); the DEB uses its fixed package location.
 
-Download the [0.2.1 release](https://github.com/MrMybal/CyImageLAB/releases/tag/v0.2.1). Linux also provides a `.deb`, installed with `sudo apt install ./CyImageLab-0.2.1-linux-x64.deb`. CyInstaller uses GitHub HTTPS/SHA-256 mode without a publisher signature. Online updating requires anonymously readable release assets. For a private repository, use authenticated manual downloads of the offline installer or full portable archive. Existing 0.1.0 Ed25519 installations must follow the [offline migration](Documentation/Documentation.html#/en/troubleshooting/update-migration).
+Download the [0.2.2 release](https://github.com/MrMybal/CyImageLAB/releases/tag/v0.2.2). Linux also provides a `.deb`, installed with `sudo apt install ./CyImageLab-0.2.2-linux-x64.deb`. CyInstaller uses GitHub HTTPS/SHA-256 mode without a publisher signature. Online updating requires anonymously readable release assets. For a private repository, use authenticated manual downloads of the offline installer or full portable archive. Existing 0.1.0 Ed25519 installations must follow the [offline migration](Documentation/Documentation.html#/en/troubleshooting/update-migration).
 
-Windows x64: run `CyImageLab-0.2.1-win-x64-setup.exe`, or extract `CyImageLab-0.2.1-win-x64-portable.zip` and open `bin/CyImageLab.exe`.
+Windows x64: run `CyImageLab-0.2.2-win-x64-setup.exe`, or extract `CyImageLab-0.2.2-win-x64-portable.zip` and open `bin/CyImageLab.exe`.
 
-Linux x64: make `CyImageLab-0.2.1-linux-x64-setup.run` executable and run it, or extract `CyImageLab-0.2.1-linux-x64-portable.zip` and open `bin/CyImageLab`. The Linux build targets Ubuntu 24.04 or a compatible system with glibc 2.39+, SDL2, OpenGL, the Vulkan loader, Zenity and libcurl. A private Python runtime is included; the package's README lists its system dependencies. Portable copies keep settings and cache under `UserData`; their bundled `CyInstallerUpdate` manages updates for that copy.
+Linux x64: make `CyImageLab-0.2.2-linux-x64-setup.run` executable and run it, or extract `CyImageLab-0.2.2-linux-x64-portable.zip` and open `bin/CyImageLab`. The Linux build targets Ubuntu 24.04 or a compatible system with glibc 2.39+, SDL2, OpenGL, the Vulkan loader, Zenity and libcurl. A private Python runtime is included; the package's README lists its system dependencies. Portable copies keep settings and cache under `UserData`; their bundled `CyInstallerUpdate` manages updates for that copy.
 
 Build the library with a C++20 compiler and CMake 3.21 or newer. On Windows, run these commands from a Visual Studio developer terminal with Ninja.
 

@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory=$true)][string]$Assets,
     [Parameter(Mandatory=$true)][string]$TestExecutable,
     [Parameter(Mandatory=$true)][string]$Python,
-    [string]$Version = '0.2.1'
+    [string]$Version = '0.2.2'
 )
 $ErrorActionPreference = 'Stop'
 $workspace = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -35,7 +35,7 @@ try {
     $null = Run-Engine $engine @('verify')
     & $testBinary (Join-Path $installed 'bin/CyImageLab.exe')
     Assert ($LASTEXITCODE -eq 0) 'installed application starts and closes cleanly'
-    & $pythonBinary (Join-Path $workspace 'app/tests/mcp_fixture.py') (Join-Path $installed 'bin/CyImageLabMCP.exe')
+    & $pythonBinary (Join-Path $workspace 'app/tests/mcp_fixture.py') (Join-Path $installed 'bin/CyImageLabMCP.exe') --default-only
     Assert ($LASTEXITCODE -eq 0) 'installed MCP runtime'
     $profile = Join-Path $env:LOCALAPPDATA 'CyImageLab'
     New-Item -ItemType Directory -Path $profile -Force | Out-Null
@@ -55,7 +55,7 @@ try {
     $null = Run-Engine $portableEngine @('verify')
     & $testBinary (Join-Path $moved 'bin/CyImageLab.exe')
     Assert ($LASTEXITCODE -eq 0) 'relocated portable application starts and closes cleanly'
-    & $pythonBinary (Join-Path $workspace 'app/tests/mcp_fixture.py') (Join-Path $moved 'bin/CyImageLabMCP.exe')
+    & $pythonBinary (Join-Path $workspace 'app/tests/mcp_fixture.py') (Join-Path $moved 'bin/CyImageLabMCP.exe') --default-only --native-profile
     Assert ($LASTEXITCODE -eq 0) 'relocated portable MCP runtime'
     Assert (Test-Path -LiteralPath (Join-Path $moved 'UserData/data/CyToolsCore')) 'portable runtime data stays in UserData'
     $null = Run-Engine $portableEngine @('verify')

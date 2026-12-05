@@ -7,7 +7,7 @@ parent: overview
 order: 5
 previous: vision#local-models
 next:
-revision: 3
+revision: 4
 ---
 
 ## An image has no preview {#image-preview}
@@ -51,17 +51,17 @@ Check the destination folder and write access, choose a new filename, then retry
 
 ## An MCP job fails or its report disappears {#mcp}
 
-Check the `CyImageLabMCP.exe` path and `mcp` argument, then verify that the image path is accessible on the tool's host. With `--stdio`, input paths are fixed at startup. Poll `cy_get_job` until completion and retain the output with `cy_export_job` before `cy_finish_task` releases its files. Success gives an exported JSON report with results for the requested tasks.
+Check the `CyImageLabMCP.exe` path and `mcp` argument, then verify that the image path is accessible on the tool's host. With `--stdio`, input paths are fixed at startup. Poll `jobs.get_job` until completion and retain the output with `artifacts.export_job` before `tasks.finish_task` releases its files. Success gives an exported JSON report with results for the requested tasks.
 
 If the problem persists, report the application version, steps, analyzer diagnostic and a shareable sample in the [issue tracker](https://github.com/MrMybal/CyImageLAB/issues). Remove private content and credentials from the report.
 
 ## Installation and updates {#updates}
 
-Version 0.2.1 uses CyInstaller in explicit GitHub mode: HTTPS and SHA-256 integrity checks, without a publisher cryptographic signature. Use **Help → Check for updates** in an installed copy, or the updater bundled with a portable copy. Save work when asked to close; the updater preserves the copy's data and relaunches the application. A portable update belongs to that copy, even after moving its entire folder.
+Version 0.2.2 uses CyInstaller in explicit GitHub mode: HTTPS and SHA-256 integrity checks, without a publisher cryptographic signature. Use **Help → Check for updates** in an installed copy, or the updater bundled with a portable copy. Save work when asked to close; the updater preserves the copy's data and relaunches the application. A portable update belongs to that copy, even after moving its entire folder.
 
 Download the offline installer or full portable ZIP from the release. Online checks and downloads require anonymously accessible release assets. If the repository is private, download manually while signed in to GitHub. No GitHub token is stored in the application. The portable payload ZIP is for the updater; extract the full `-portable.zip` for normal use.
 
-On Ubuntu 24.04 x64, choose the `.run` user installer or the `.deb` system package. Install the downloaded Debian file with `sudo apt install ./CyImageLab-0.2.1-linux-x64.deb`; its dependencies are handled by APT. No publisher APT repository is added. Both formats use normal XDG user settings. Save `.cycase` files and original images in your own document folders.
+On Ubuntu 24.04 x64, choose the `.run` user installer or the `.deb` system package. Install the downloaded Debian file with `sudo apt install ./CyImageLab-0.2.2-linux-x64.deb`; its dependencies are handled by APT. No publisher APT repository is added. Both formats use normal XDG user settings. Save `.cycase` files and original images in your own document folders.
 
 ### Choose the installation folder {#install-location}
 

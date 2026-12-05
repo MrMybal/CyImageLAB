@@ -9,7 +9,7 @@ Consulter aussi le [manuel français](../Documentation/Documentation.html#/fr/fo
 Dans le CMake de l’application, configurer CyUI avec le module `Canvas` et la cible Dear ImGui employée par le moteur de rendu de l’application. Le module accepte aussi la copie d’ImGui intégrée à CyUI lorsqu’aucune cible ImGui n’est fournie.
 
 ~~~cmake
-find_package(CyImageLab 0.2.1 CONFIG REQUIRED)
+find_package(CyImageLab 0.2.2 CONFIG REQUIRED)
 
 set(CYUI_IMGUI_TARGET my_app_imgui)
 set(CYUI_MODULES Canvas)

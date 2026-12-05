@@ -7,7 +7,7 @@
   "description": "Analyser les images locales et produire des rapports forensiques.",
   "vendor": "Cyberalien",
   "author": "Cyberalien",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "executable": "CyImageLabMCP.exe",
   "categories": ["image", "forensics"],
   "capabilities": ["jobs", "multi-client", "cancellation"],
@@ -21,7 +21,7 @@
     {
       "id": "analyze_image",
       "name": "Analyse forensique",
-      "description": "Analyse une image locale et exporte un rapport JSON. Les cartes sont décrites sans leurs échantillons.",
+      "description": "Analyze a local image: metadata, provenance/C2PA, manipulation, camera, synthetic/AI, hidden-data, barcode, OCR, vision and forensic tasks. Optional reference image and frame selection. Analyse une image locale et exporte un rapport JSON ; les cartes sont décrites sans leurs échantillons. Export the job before finishing its temporary task.",
       "inputSchema": {
         "type": "object",
         "properties": {

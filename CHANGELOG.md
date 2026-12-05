@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.2] - 2026-12-05
+<!-- cyinstaller: severity=recommended -->
+
+- CyMCPSDK 0.8.0 : découverte différée, catégories et schémas à la demande, grep natif paginé sur résultats conservés.
+- Code Mode JavaScript embarqué facultatif, index documentaire et ressources textuelles différées, instrumentation CyInsight partagée.
+- Compatibilité MCP directe conservée, exemples et manuel bilingue actualisés, tests de passerelle et d’analyse étendus.
+- Code Mode et index documentaire activés par défaut pour MCP ; lecture des documents uniquement à la demande et désactivation explicite disponible.
+
 ## [0.2.1] - 2026-11-28
 <!-- cyinstaller: severity=recommended -->
 

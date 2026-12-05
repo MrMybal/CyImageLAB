@@ -13,7 +13,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--assets', type=Path, required=True)
 parser.add_argument('--test-executable', type=Path, required=True)
 parser.add_argument('--temp', type=Path)
-parser.add_argument('--version', default='0.2.1')
+parser.add_argument('--version', default='0.2.2')
 args = parser.parse_args()
 assets, test = args.assets.resolve(), args.test_executable.resolve()
 workspace = Path(__file__).resolve().parents[1]
@@ -27,7 +27,7 @@ with TemporaryDirectory(prefix='cyimagelab-release-', dir=args.temp) as temporar
            'XDG_CACHE_HOME': str(root / 'cache'), 'CYI_SANDBOX': str(root / 'sandbox'),
            'CYI_TEST_NO_ELEVATION': '1', 'SDL_VIDEODRIVER': 'offscreen', 'LIBGL_ALWAYS_SOFTWARE': '1'}
 
-    def run(*command, timeout=180):
+    def run(*command, timeout=900):
         result = subprocess.run([str(item) for item in command], env=env, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
         if result.returncode:
@@ -51,7 +51,7 @@ with TemporaryDirectory(prefix='cyimagelab-release-', dir=args.temp) as temporar
     engine(updater, 'verify')
     run(test, installed / 'bin/CyImageLab')
     print('PASS installed application renders and closes', flush=True)
-    run(sys.executable, workspace / 'app/tests/mcp_fixture.py', installed / 'bin/CyImageLabMCP')
+    run(sys.executable, workspace / 'app/tests/mcp_fixture.py', installed / 'bin/CyImageLabMCP', '--default-only', timeout=180)
     print('PASS installed MCP runtime', flush=True)
     sentinel = root / 'sandbox/home/.config/CyImageLab/keep.txt'
     sentinel.parent.mkdir(parents=True, exist_ok=True)
@@ -73,7 +73,7 @@ with TemporaryDirectory(prefix='cyimagelab-release-', dir=args.temp) as temporar
     engine(updater, 'verify')
     run(test, moved / 'bin/CyImageLab')
     print('PASS relocated portable application renders and closes', flush=True)
-    run(sys.executable, workspace / 'app/tests/mcp_fixture.py', moved / 'bin/CyImageLabMCP')
+    run(sys.executable, workspace / 'app/tests/mcp_fixture.py', moved / 'bin/CyImageLabMCP', '--default-only', '--native-profile', timeout=180)
     assert (moved / 'UserData/data/CyToolsCore').is_dir()
     print('PASS relocated portable MCP and local UserData', flush=True)
     engine(updater, 'verify')

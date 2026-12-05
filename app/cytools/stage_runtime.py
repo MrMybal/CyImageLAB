@@ -1,6 +1,7 @@
 """Build the private Windows runtime from a pinned wheel and a compatible CPython environment."""
 
 from importlib.metadata import distribution
+import json
 from pathlib import Path
 from shutil import copy2
 from struct import calcsize
@@ -23,6 +24,9 @@ def stage(wheel, target, core_version, redistributables):
         if (f'Version: {core_version}' not in metadata.splitlines() or
                 'cytools_core/providers.py' not in archive.namelist()):
             raise ValueError('Expected the CyToolsCore wheel with native vision providers.')
+        integration = json.loads(archive.read('cytools_core/native/sdk-integration.json'))
+        if integration.get('sdk') != '0.8.0':
+            raise ValueError('Expected the CyMCPSDK 0.8.0 integration wheel.')
     target.mkdir(parents=True, exist_ok=True)
     for name in ('python.exe', 'python3.dll', f'python{version}.dll', 'LICENSE.txt'):
         copy2(base / name, target / name)
@@ -47,6 +51,10 @@ def stage(wheel, target, core_version, redistributables):
 
     packages = target / 'site-packages'
     with ZipFile(wheel) as archive:
+        for optional in ('CyInsightLib.dll', 'LICENCES/CyInsightLib-MIT.txt', 'LICENCES/QuickJS-NG-MIT.txt'):
+            name = 'cytools_core/native/' + optional
+            if name not in archive.namelist():
+                (packages / name).unlink(missing_ok=True)
         for name in archive.namelist():
             if name.startswith(('cytools_core/', dist_info + '/')):
                 archive.extract(name, packages)

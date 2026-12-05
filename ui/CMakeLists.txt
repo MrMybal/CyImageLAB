@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.21)
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-    project(CyImageLabUI VERSION 0.2.1 LANGUAGES CXX)
+    project(CyImageLabUI VERSION 0.2.2 LANGUAGES CXX)
 endif()
 
 if(NOT TARGET CyImageLab::CyImageLab)
-    find_package(CyImageLab 0.2.1 CONFIG REQUIRED)
+    find_package(CyImageLab 0.2.2 CONFIG REQUIRED)
 endif()
 
 set(CYIMAGELAB_CYUI_SOURCE_DIR "" CACHE PATH "CyUI source checkout if the host has not configured CyUI")

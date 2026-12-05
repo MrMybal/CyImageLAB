@@ -12,6 +12,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--legacy-setup', required=True, type=Path)
 parser.add_argument('--assets', required=True, type=Path)
 parser.add_argument('--temp', type=Path)
+parser.add_argument('--version', default='0.2.2')
 args = parser.parse_args()
 if os.name != 'nt': parser.error('The published 0.1.0 installer targets Windows.')
 assets = args.assets.resolve()
@@ -37,7 +38,7 @@ with TemporaryDirectory(prefix='cyimagelab-migration-', dir=args.temp) as tempor
     config.write_text(json.dumps({'language':'fr','setup_done':True,'model_profiles':[]}),encoding='utf-8')
     sentinel = profile/'retained-case.cycase'
     sentinel.write_text('Migration test evidence',encoding='utf-8')
-    feed = root/'releases/MrMybal/CyImageLAB/v0.2.1'
+    feed = root/f'releases/MrMybal/CyImageLAB/v{args.version}'
     feed.mkdir(parents=True)
     for file in assets.iterdir():
         if file.is_file(): shutil.copy2(file, feed/file.name)
@@ -56,9 +57,9 @@ with TemporaryDirectory(prefix='cyimagelab-migration-', dir=args.temp) as tempor
     # Let Windows finish closing the relocated legacy uninstall process before starting its replacement.
     time.sleep(1)
     assert sentinel.read_text() == 'Migration test evidence' and json.loads(config.read_text())['language'] == 'fr'
-    success(assets/'CyImageLab-0.2.1-win-x64-setup.exe', '--silent')
+    success(assets/f'CyImageLab-{args.version}-win-x64-setup.exe', '--silent')
     assert json.loads((installed/'_cyinstall/cyinstaller.json').read_text())['signing'] == {'mode':'github'}
-    assert json.loads((installed/'_cyinstall/app-install.json').read_text())['version'] == '0.2.1'
+    assert json.loads((installed/'_cyinstall/app-install.json').read_text())['version'] == args.version
     success(installed/'bin/CyImageLab.exe', '--smoke-test')
     assert sentinel.read_text() == 'Migration test evidence' and json.loads(config.read_text())['language'] == 'fr'
     success(engine, '--json', 'verify')

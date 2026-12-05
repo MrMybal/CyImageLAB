@@ -6,7 +6,7 @@ import json
 import sys
 
 root = Path(sys.argv[1]).resolve()
-version = sys.argv[2] if len(sys.argv) > 2 else '0.2.1'
+version = sys.argv[2] if len(sys.argv) > 2 else '0.2.2'
 manifest = json.loads((root / 'cyinstaller.json').read_text(encoding='utf-8'))
 update = json.loads((root / 'update.json').read_text(encoding='utf-8'))
 assert manifest['app']['id'] == update['app_id'] == 'mrmybal.cyimagelab'

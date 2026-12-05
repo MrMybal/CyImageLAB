@@ -19,6 +19,9 @@ Optional integrations are provided by the application or installed separately.
 | [Dear ImGui SDL2/OpenGL3 backends](third_party/imgui-linux/README.md) | MIT. Linux desktop backend sources match the CyUI-bundled ImGui revision; the notice is supplied with the application. |
 | [SDL2](https://github.com/libsdl-org/SDL/tree/release-2.30.0) | zlib. System runtime dependency of the Linux desktop build. |
 | [CyToolsCore](https://github.com/MrMybal/CyToolsCore) | MIT. The desktop package includes the Core, native SDK and model-hub client notices in `LICENCES`. |
+| [CyMCPSDK 0.8.0](https://github.com/MrMybal/CyMCPSDK/tree/721df76c33e49d7d7b05bb55dc388e2b2207184b) | MIT. Embedded by the pinned CyToolsCore vision integration. |
+| [QuickJS-NG 0.18.0](https://github.com/quickjs-ng/quickjs/tree/d7215b0ad3fc2c562e8317fd9bca058fd4863804) | MIT. Statically embedded when Code Mode is built; its notice is included in `LICENCES`. |
+| [CyInsightLib 0.1.1](https://github.com/MrMybal/CyInsightLib/tree/bc844721f2c1be0d037cc506be4f7d0d921329a4) | MIT. Optional shared tracing runtime; one application-owned session. |
 | [CyModelHub C++ client](https://github.com/MrMybal/CyModelHub) | MIT. CyImageLab links the client library and distributes its notice in `LICENCES`. |
 | [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp/blob/master/LICENSE) | Apache 2.0 |
 | [ImageMagick](https://imagemagick.org/license/) | ImageMagick License |

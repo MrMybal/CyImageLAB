@@ -1,28 +1,320 @@
+diff --git a/cytools_core/__init__.py b/cytools_core/__init__.py
+--- a/cytools_core/__init__.py
++++ b/cytools_core/__init__.py
+@@ -3,6 +3,6 @@
+ from .schema import load_manifest, validate_manifest, validate_parameters
+ from .runtime import Runtime, JobContext, CancellationToken
+ 
+-__version__ = "0.14.1"
++__version__ = "0.14.1+vision.2"
+ __all__ = ["Runtime", "JobContext", "CancellationToken", "CyToolError",
+            "load_manifest", "validate_manifest", "validate_parameters"]
+diff --git a/cytools_core/providers.py b/cytools_core/providers.py
+new file mode 100644
+--- /dev/null
++++ b/cytools_core/providers.py
+@@ -0,0 +1,45 @@
++"""Trusted local bindings for the vision providers in CyToolsCore's native library."""
++
++import ctypes
++import json
++
++from .errors import CyToolError
++from .transports._native import _result, library
++
++_CANCELLED = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p)
++
++
++def vision_providers():
++    """Return the native vision provider catalogue without contacting any endpoint."""
++    call = library().cytools_vision_providers
++    call.argtypes = []
++    call.restype = ctypes.c_char_p
++    return _result(call())
++
++
++def describe_image(*, provider, model, endpoint, image_png_base64, system_prompt, prompt,
++                   credential_env='', cancellation=None):
++    """Send a PNG and prompt using the selected native provider. Return the model's text."""
++    call = library().cytools_vision_describe
++    call.argtypes = [ctypes.c_char_p, _CANCELLED, ctypes.c_void_p]
++    call.restype = ctypes.c_char_p
++    request = {'provider': provider, 'model': model, 'endpoint': endpoint,
++               'imagePngBase64': image_png_base64, 'systemPrompt': system_prompt,
++               'prompt': prompt, 'credentialEnv': credential_env}
++
++    @_CANCELLED
++    def cancelled(_):
++        try:
++            cancellation.check()
++        except CyToolError:
++            return 1
++        return 0
++
++    if cancellation is not None:
++        cancellation.check()
++    try:
++        return _result(call(json.dumps(request).encode('utf-8'),
++                            cancelled if cancellation is not None else _CANCELLED(), None))['text']
++    finally:
++        if cancellation is not None:
++            cancellation.check()
+diff --git a/cytools_core/transports/_native.py b/cytools_core/transports/_native.py
+--- a/cytools_core/transports/_native.py
++++ b/cytools_core/transports/_native.py
+@@ -9,6 +9,7 @@
+ import sys
+ import threading
+ 
++from .. import __version__
+ from ..errors import CyToolError
+ from ..schema import schema, validate_document, _check_schema
+ from .api import LocalClient
+@@ -55,7 +56,7 @@
+             raise CyToolError('NativeDependencyMissing', 'Cannot load packaged native communication library') from exc
+         lib.cytools_native_info.restype = ctypes.c_char_p
+         info = json.loads(lib.cytools_native_info())
+-        if info.get('abi') != 1 or info.get('version') != '0.14.1':
++        if info.get('abi') != 1 or info.get('version') != __version__:
+             raise CyToolError('IncompatibleVersion', 'Native communication library does not match this Core')
+         lib.cytools_communication_create.argtypes = [_CALLBACK, ctypes.c_void_p]
+         lib.cytools_communication_create.restype = ctypes.c_void_p
+@@ -65,17 +66,39 @@
+         lib.cytools_communication_destroy.restype = None
+         lib.cytools_http_call.argtypes = [ctypes.c_char_p]
+         lib.cytools_http_call.restype = ctypes.c_char_p
++        lib.cytools_trace_start.argtypes = [ctypes.c_char_p]
++        lib.cytools_trace_start.restype = ctypes.c_void_p
++        lib.cytools_trace_stop.argtypes = [ctypes.c_void_p]
++        lib.cytools_trace_stop.restype = None
+         _library = lib
+         return lib
+ 
+ 
+ class NativeHost:
+-    def __init__(self, factory=None, *, runtime=None, client=None, local_permissions=()):
++    def __init__(self, factory=None, *, runtime=None, client=None, local_permissions=(),
++                 gateway=None, documentation_resources=None):
+         self.factory, self.runtime, self.client = factory, runtime, client
+         self.local_permissions = frozenset(local_permissions)
+         self._http_profile = None
+         self.owned_runtime = False
+         self.actors = {}
++        self._documents = {}
++        self._document_lock = threading.Lock()
++        options = dict(gateway or {})
++        if 'resourceSizes' in options:
++            raise CyToolError('ConfigurationError', 'Use documentation_resources to register readable text')
++        total_size = 0
++        for uri, path in (documentation_resources or {}).items():
++            path = Path(path)
++            if not path.is_absolute() or not path.is_file():
++                raise CyToolError('ConfigurationError', 'Documentation resources need explicit absolute files')
++            size = path.stat().st_size
++            total_size += size
++            if size > 4 * 1024**2 or total_size > 64 * 1024**2:
++                raise CyToolError('ConfigurationError', 'Documentation resources exceed the text snapshot budget')
++            self._documents[uri] = (path, size, None)
++        if self._documents:
++            options['resourceSizes'] = {uri: entry[1] for uri, entry in self._documents.items()}
+         if isinstance(client, LocalClient):
+             self.runtime = client.runtime
+             self.actors[client.principal.client_id] = client.principal
+@@ -87,6 +110,12 @@
+         self.handle = self.lib.cytools_communication_create(self._callback, None)
+         if not self.handle:
+             raise CyToolError('ConfigurationError', 'Cannot create native communication host')
++        try:
++            if options:
++                self.call('configure_gateway', options=options)
++        except BaseException:
++            self.close()
++            raise
+ 
+     def _start_runtime(self, data_dir):
+         if self.runtime is None and self.factory is not None:
+@@ -96,6 +125,8 @@
+ 
+     def _handle_request(self, request):
+         method = request['method']
++        if method == '$read_document':
++            return self._read_document(request)
+         if method in ('$bootstrap', '$create_client'):
+             params = request.get('params', {})
+             self._start_runtime(params.get('dataDir', '.cytools'))
+@@ -172,6 +203,25 @@
+             return None
+         raise CyToolError('UnknownMethod', 'Unknown private runtime binding method')
+ 
++    def _read_document(self, request):
++        uri = request['uri']
++        with self._document_lock:
++            if uri not in self._documents:
++                raise CyToolError('AccessDenied', 'Unregistered documentation resource')
++            path, size, snapshot = self._documents[uri]
++            if snapshot is None:
++                try:
++                    with path.open('rb') as stream:
++                        snapshot = stream.read(size + 1)
++                    if len(snapshot) != size:
++                        raise CyToolError('ResourceChanged', 'Restart the host to register the changed document')
++                    snapshot.decode('utf-8')
++                except (OSError, UnicodeError) as exc:
++                    raise CyToolError('ResourceUnavailable', 'Documentation must be readable UTF-8') from exc
++                self._documents[uri] = (path, size, snapshot)
++        offset, length = request['offset'], request['length']
++        return list(snapshot[offset:offset+length])
++
+     def _exposed_permissions(self):
+         """Only the permissions needed by the registered operations and public controls."""
+         return frozenset({'manageResources'}).union(*(
+@@ -211,3 +261,21 @@
+ def http_call(url, token, request, timeout=30):
+     return _result(library().cytools_http_call(_json({
+         'url': url, 'token': token, 'request': request, 'timeoutMs': round(timeout * 1000)})))
++
++
++class TraceSession:
++    """Optional app-owned CyInsight session. Close after all communication hosts."""
++
++    def __init__(self, path):
++        self.lib = library()
++        self.handle = self.lib.cytools_trace_start(os.fsdecode(path).encode('utf-8'))
++        if not self.handle:
++            raise CyToolError('TraceUnavailable', 'Cannot start the optional CyInsight session')
++
++    def __enter__(self):
++        return self
++
++    def __exit__(self, *_):
++        if self.handle:
++            self.lib.cytools_trace_stop(self.handle)
++            self.handle = None
+diff --git a/cytools_core/transports/cli.py b/cytools_core/transports/cli.py
+--- a/cytools_core/transports/cli.py
++++ b/cytools_core/transports/cli.py
+@@ -1,13 +1,22 @@
+ """Compatibility entry point; CyMCPSDK C++ owns CLI parsing and transports."""
+ import json
++import os
+ import sys
++from contextlib import ExitStack
+ from ..errors import CyToolError
+ 
+ 
+-def run_cli(factory, argv=None):
+-    from ._native import NativeHost
++def run_cli(factory, argv=None, *, gateway=None, documentation_resources=None):
++    from ._native import NativeHost, TraceSession
+     try:
+-        with NativeHost(factory) as host:
++        with ExitStack() as stack:
++            if path := os.environ.get('CYTOOLS_TRACE_FILE'):
++                try:
++                    stack.enter_context(TraceSession(path))
++                except CyToolError:
++                    print('CyTools: optional tracing could not be started.', file=sys.stderr)
++            host = stack.enter_context(NativeHost(factory, gateway=gateway,
++                                                documentation_resources=documentation_resources))
+             return host.call('run_cli', argv=list(sys.argv[1:] if argv is None else argv))
+     except CyToolError as exc:
+         print(json.dumps({'error': exc.to_dict()}, ensure_ascii=False), file=sys.stderr)
+diff --git a/Native/cmake/CyToolsCommunicationConfig.cmake.in b/Native/cmake/CyToolsCommunicationConfig.cmake.in
+--- a/Native/cmake/CyToolsCommunicationConfig.cmake.in
++++ b/Native/cmake/CyToolsCommunicationConfig.cmake.in
+@@ -1,4 +1,4 @@
+ @PACKAGE_INIT@
+ include(CMakeFindDependencyMacro)
+-find_dependency(CyMCPSDK 0.7.1 CONFIG REQUIRED)
++find_dependency(CyMCPSDK 0.8.0 CONFIG REQUIRED COMPONENTS @CYTOOLS_CYMCP_COMPONENTS@)
+ include("${CMAKE_CURRENT_LIST_DIR}/CyToolsTargets.cmake")
 diff --git a/Native/CMakeLists.txt b/Native/CMakeLists.txt
 --- a/Native/CMakeLists.txt
 +++ b/Native/CMakeLists.txt
-@@ -1,5 +1,6 @@
+@@ -1,19 +1,79 @@
  cmake_minimum_required(VERSION 3.24)
  project(CyToolsCommunication VERSION 0.14.1 LANGUAGES CXX)
-+set(CYTOOLS_PACKAGE_VERSION "${PROJECT_VERSION}+vision.1")
++set(CYTOOLS_PACKAGE_VERSION "${PROJECT_VERSION}+vision.2")
  include(GNUInstallDirs)
  include(CMakePackageConfigHelpers)
  set(CYTOOLS_CYMCP_REVISION "unknown" CACHE STRING "CyMCPSDK source revision")
-@@ -9,11 +10,11 @@
+-set(CYMCPSDK_SOURCE_DIR "" CACHE PATH "CyMCPSDK 0.7.1 source checkout")
++set(CYMCPSDK_SOURCE_DIR "" CACHE PATH "CyMCPSDK 0.8.0 source checkout")
++option(CYMCP_BUILD_CODE_MODE "Build embedded Code Mode" ON)
++option(CYTOOLS_BUILD_GATEWAY_TESTS "Build portable gateway tests" OFF)
++if(ANDROID)
++  set(CYMCP_BUILD_HTTP OFF CACHE BOOL "" FORCE)
++  set(CYMCP_BUILD_PLATFORM OFF CACHE BOOL "" FORCE)
++  set(CYMCP_BUILD_MCP OFF CACHE BOOL "" FORCE)
++endif()
++set(CYTOOLS_CYMCP_COMPONENTS Core Insight)
++if(NOT ANDROID)
++  list(APPEND CYTOOLS_CYMCP_COMPONENTS AI)
++endif()
++if(NOT ANDROID)
++  list(APPEND CYTOOLS_CYMCP_COMPONENTS Platform Http MCP)
++endif()
++if(CYMCP_BUILD_CODE_MODE)
++  list(APPEND CYTOOLS_CYMCP_COMPONENTS CodeMode)
++endif()
+ if(CYMCPSDK_SOURCE_DIR)
+   set(CYMCP_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
    set(CYMCP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
    set(CYMCP_BUILD_CHAT_UI OFF CACHE BOOL "" FORCE)
    set(CYMCP_BUILD_CHAT_APP OFF CACHE BOOL "" FORCE)
 -  set(CYMCP_BUILD_AI OFF CACHE BOOL "" FORCE)
 +  set(CYMCP_BUILD_AI ON CACHE BOOL "" FORCE)
++  if(ANDROID)
++    set(CYMCP_BUILD_AI OFF CACHE BOOL "" FORCE)
++  endif()
    set(CYMCP_BUILD_LOCAL OFF CACHE BOOL "" FORCE)
    add_subdirectory("${CYMCPSDK_SOURCE_DIR}" cymcp)
  else()
 -  find_package(CyMCPSDK 0.7.1 CONFIG REQUIRED COMPONENTS Core Platform Http MCP)
-+  find_package(CyMCPSDK 0.7.1 CONFIG REQUIRED COMPONENTS Core Platform Http MCP AI)
++  find_package(CyMCPSDK 0.8.0 CONFIG REQUIRED COMPONENTS ${CYTOOLS_CYMCP_COMPONENTS})
++endif()
++add_library(cytools_gateway STATIC src/gateway.cpp)
++add_library(CyTools::Gateway ALIAS cytools_gateway)
++set_target_properties(cytools_gateway PROPERTIES EXPORT_NAME Gateway POSITION_INDEPENDENT_CODE ON)
++target_include_directories(cytools_gateway PUBLIC
++  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
++target_link_libraries(cytools_gateway PUBLIC CyMCP::Core PRIVATE CyMCP::Insight)
++if(CYMCP_BUILD_CODE_MODE)
++  target_link_libraries(cytools_gateway PUBLIC CyMCP::CodeMode)
++endif()
++if(CYTOOLS_BUILD_GATEWAY_TESTS)
++  enable_testing()
++  add_executable(cytools_gateway_test "${CYTOOLS_GATEWAY_TEST_SOURCE}")
++  target_link_libraries(cytools_gateway_test PRIVATE cytools_gateway)
++  if(WIN32 AND TARGET CyInsightLib::CyInsightLib)
++    add_custom_command(TARGET cytools_gateway_test POST_BUILD
++      COMMAND ${CMAKE_COMMAND} -E copy_if_different
++        $<TARGET_FILE:CyInsightLib::CyInsightLib> $<TARGET_FILE_DIR:cytools_gateway_test>)
++  endif()
++  foreach(check discovery grep documentation security)
++    add_test(NAME cyimagelab.gateway.${check} COMMAND cytools_gateway_test ${check})
++  endforeach()
++  if(CYMCP_BUILD_CODE_MODE)
++    add_test(NAME cyimagelab.gateway.execute COMMAND cytools_gateway_test execute)
++  else()
++    add_test(NAME cyimagelab.gateway.without-code COMMAND cytools_gateway_test without-code)
++  endif()
++endif()
++install(TARGETS cytools_gateway EXPORT CyToolsTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
++install(FILES include/cytools/gateway.hpp DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/cytools)
++install(EXPORT CyToolsTargets NAMESPACE CyTools:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/CyToolsCommunication)
++configure_package_config_file(cmake/CyToolsCommunicationConfig.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/CyToolsCommunicationConfig.cmake INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/CyToolsCommunication)
++write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/CyToolsCommunicationConfigVersion.cmake VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion)
++install(FILES ${CMAKE_CURRENT_BINARY_DIR}/CyToolsCommunicationConfig.cmake ${CMAKE_CURRENT_BINARY_DIR}/CyToolsCommunicationConfigVersion.cmake DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/CyToolsCommunication)
++install(DIRECTORY ../LICENCES/ DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/CyToolsCommunication)
++install(FILES ../LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/CyToolsCommunication RENAME CyToolsCore-MIT.txt)
++install(FILES ../Docs/NativeCommunication.md DESTINATION ${CMAKE_INSTALL_DATADIR}/CyToolsCommunication)
++if(ANDROID)
++  return()
  endif()
  set(CYMODELHUB_BUILD_SERVICE OFF CACHE BOOL "" FORCE)
  set(CYMODELHUB_BUILD_APP OFF CACHE BOOL "" FORCE)
-@@ -29,15 +30,15 @@
+@@ -29,28 +89,38 @@
    math(EXPR contract_offset "${contract_offset} + 8000")
  endwhile()
  configure_file(src/modelhub_contract.hpp.in generated/modelhub_contract.hpp @ONLY)
@@ -34,17 +326,61 @@ diff --git a/Native/CMakeLists.txt b/Native/CMakeLists.txt
  target_include_directories(cytools_communication PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
  target_link_libraries(cytools_communication PUBLIC CyMCP::Core CyMCP::MCP CyMCP::Http)
 -target_link_libraries(cytools_communication PRIVATE CyModelHub::Client)
-+target_link_libraries(cytools_communication PRIVATE CyModelHub::Client CyMCP::AI)
++target_link_libraries(cytools_communication PRIVATE CyModelHub::Client cytools_gateway CyMCP::Insight CyMCP::AI)
  target_include_directories(cytools_communication PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 -target_compile_definitions(cytools_communication PRIVATE CYTOOLS_COMMUNICATION_EXPORTS CYTOOLS_CYMCP_REVISION="${CYTOOLS_CYMCP_REVISION}" CYTOOLS_CORE_VERSION="${PROJECT_VERSION}")
 +target_compile_definitions(cytools_communication PRIVATE CYTOOLS_COMMUNICATION_EXPORTS CYTOOLS_CYMCP_REVISION="${CYTOOLS_CYMCP_REVISION}" CYTOOLS_CORE_VERSION="${CYTOOLS_PACKAGE_VERSION}")
  if(MSVC)
    target_compile_options(cytools_communication PRIVATE /W4 /utf-8)
    target_compile_definitions(cytools_communication PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+ endif()
+ add_executable(cytools-native src/main.cpp)
+ target_link_libraries(cytools-native PRIVATE CyTools::Communication)
++target_link_libraries(cytools-native PRIVATE CyMCP::Insight)
++if(APPLE OR UNIX)
++  if(APPLE)
++    set(runtime_origin "@loader_path")
++  else()
++    set(runtime_origin "$ORIGIN")
++  endif()
++  set_target_properties(cytools_communication cytools-native PROPERTIES
++    INSTALL_RPATH "${runtime_origin};${runtime_origin}/../${CMAKE_INSTALL_LIBDIR}")
++endif()
++if(TARGET CyInsightLib::CyInsightLib)
++  if(WIN32)
++    set(insight_runtime_dir ${CMAKE_INSTALL_BINDIR})
++  else()
++    set(insight_runtime_dir ${CMAKE_INSTALL_LIBDIR})
++  endif()
++  install(FILES $<TARGET_FILE:CyInsightLib::CyInsightLib> DESTINATION ${insight_runtime_dir})
++endif()
+ install(TARGETS cytools_communication cytools-native EXPORT CyToolsTargets RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+ install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+-install(EXPORT CyToolsTargets NAMESPACE CyTools:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/CyToolsCommunication)
+-configure_package_config_file(cmake/CyToolsCommunicationConfig.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/CyToolsCommunicationConfig.cmake INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/CyToolsCommunication)
+-write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/CyToolsCommunicationConfigVersion.cmake VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion)
+-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/CyToolsCommunicationConfig.cmake ${CMAKE_CURRENT_BINARY_DIR}/CyToolsCommunicationConfigVersion.cmake DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/CyToolsCommunication)
+-
+-install(DIRECTORY ../LICENCES/ DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/CyToolsCommunication)
+-install(FILES ../LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/CyToolsCommunication RENAME CyToolsCore-MIT.txt)
+-install(FILES ../Docs/NativeCommunication.md DESTINATION ${CMAKE_INSTALL_DATADIR}/CyToolsCommunication)
+diff --git a/Native/dependency.json b/Native/dependency.json
+--- a/Native/dependency.json
++++ b/Native/dependency.json
+@@ -1,6 +1,6 @@
+ {
+   "repository": "https://github.com/MrMybal/CyMCPSDK",
+-  "revision": "34d4bcae126bc83d1a2925b5047dac36e3d09d92",
+-  "version": "0.7.1",
+-  "requiredFeature": "LocalAccessProfile"
++  "revision": "721df76c33e49d7d7b05bb55dc388e2b2207184b",
++  "version": "0.8.0",
++  "requiredFeature": "ToolGateway, CodeModeGateway, native result grep and documentation index"
+ }
 diff --git a/Native/include/cytools/c_api.h b/Native/include/cytools/c_api.h
 --- a/Native/include/cytools/c_api.h
 +++ b/Native/include/cytools/c_api.h
-@@ -20,6 +20,11 @@
+@@ -20,6 +20,15 @@
  CYTOOLS_API const char* cytools_communication_call(void*, const char*);
  CYTOOLS_API void cytools_communication_destroy(void*);
  CYTOOLS_API const char* cytools_http_call(const char*);
@@ -53,30 +389,94 @@ diff --git a/Native/include/cytools/c_api.h b/Native/include/cytools/c_api.h
 +typedef int (*cytools_provider_cancelled)(void* user);
 +CYTOOLS_API const char* cytools_vision_providers(void);
 +CYTOOLS_API const char* cytools_vision_describe(const char*, cytools_provider_cancelled, void* user);
++/* Optional process-wide CyInsight capture owned by the application. Stop after
++ * all producers terminate. Null means unavailable or already active. */
++CYTOOLS_API void* cytools_trace_start(const char* utf8_path);
++CYTOOLS_API void cytools_trace_stop(void*);
  /* Optional model hub client; JSON follows model-hub.schema.json. No service I/O at create.
   * Handles must outlive all calls. Destroy does not stop the shared service. */
  CYTOOLS_API void* cytools_modelhub_create(const char* options);
+diff --git a/Native/include/cytools/communication.hpp b/Native/include/cytools/communication.hpp
+--- a/Native/include/cytools/communication.hpp
++++ b/Native/include/cytools/communication.hpp
+@@ -19,6 +19,8 @@
+     Communication(const Communication&) = delete;
+     Communication& operator=(const Communication&) = delete;
+     Json dispatch(const Json&, const std::string& principal = "");
++    // Trusted application configuration, before any transport or registry is started.
++    void configure_gateway(const Json&, std::vector<cymcp::Resource> documents = {});
+     int start_http(int port = 0, const std::string& access_profile = "");
+     Json access_status();
+     void stop_http();
+diff --git a/Native/include/cytools/gateway.hpp b/Native/include/cytools/gateway.hpp
+new file mode 100644
+--- /dev/null
++++ b/Native/include/cytools/gateway.hpp
+@@ -0,0 +1,20 @@
++#pragma once
++#include <cymcp/resources.hpp>
++
++namespace cytools {
++// Portable gateway shared by native hosts on desktop and Android.
++struct GatewayOptions {
++    bool direct_mcp = false;
++    bool code_mode = false;
++    cymcp::ToolGatewayOptions tools;
++};
++
++struct Gateway {
++    std::shared_ptr<const cymcp::Registry> tools;
++    std::shared_ptr<cymcp::ResourceRegistry> resources;
++};
++
++GatewayOptions gateway_options(const cymcp::Json&);
++Gateway make_gateway(std::shared_ptr<const cymcp::Registry>, const GatewayOptions&,
++                     std::vector<cymcp::Resource> = {});
++}
 diff --git a/Native/src/c_api.cpp b/Native/src/c_api.cpp
 --- a/Native/src/c_api.cpp
 +++ b/Native/src/c_api.cpp
-@@ -1,6 +1,7 @@
+@@ -1,6 +1,11 @@
  #include <cytools/communication.hpp>
  #include <cytools/modelhub.hpp>
  #include <cymodelhub/client.hpp>
 +#include "vision.hpp"
++#include <cymcp/insight.hpp>
++#if CYMCP_INSIGHT_ENABLED
++#include <CyInsightLib/CyInsight.hpp>
++#endif
  using namespace cytools;
  namespace {
  thread_local std::string returned;
-@@ -15,7 +16,7 @@
+@@ -15,7 +20,18 @@
  }
  }
  extern "C" {
 -const char* cytools_native_info(){static const auto info=Json{{"abi",1},{"version",CYTOOLS_CORE_VERSION},{"cymcp",cymcp::version},{"cymcpRevision",CYTOOLS_CYMCP_REVISION},{"modelHubClientRevision","3c69e5fd0b87d1e4640a6147d0120ff8c0d6a32e"}}.dump();return info.c_str();}
-+const char* cytools_native_info(){static const auto info=Json{{"abi",1},{"version",CYTOOLS_CORE_VERSION},{"cymcp",cymcp::version},{"cymcpRevision",CYTOOLS_CYMCP_REVISION},{"modelHubClientRevision","3c69e5fd0b87d1e4640a6147d0120ff8c0d6a32e"},{"visionProviders",true}}.dump();return info.c_str();}
++const char* cytools_native_info(){
++    static const auto info=Json{{"abi",1},{"version",CYTOOLS_CORE_VERSION},{"cymcp",cymcp::version},
++        {"cymcpRevision",CYTOOLS_CYMCP_REVISION},{"modelHubClientRevision","3c69e5fd0b87d1e4640a6147d0120ff8c0d6a32e"},
++        {"visionProviders",true},{"codeMode",
++#ifdef CYMCP_HAS_CODE_MODE
++         true
++#else
++         false
++#endif
++        },{"insight",bool(CYMCP_INSIGHT_ENABLED)}}.dump();
++    return info.c_str();
++}
  void* cytools_communication_create(cytools_callback callback,void* user){
      if(!callback)return nullptr;
      try{return new Communication([callback,user](const Json& request){
-@@ -42,6 +43,13 @@
+@@ -29,6 +45,7 @@
+     auto& host=*static_cast<Communication*>(handle);auto request=cymcp::parse_json(text,cymcp::provider_message_limit);
+     const auto command=request.at("command").get<std::string>();
+     if(command=="run_cli")return host.run_cli(request.at("argv").get<std::vector<std::string>>());
++    if(command=="configure_gateway"){host.configure_gateway(request.at("options"));return nullptr;}
+     if(command=="start_http")return host.start_http(request.value("port",0),request.value("accessProfile",std::string()));
+     if(command=="access_status")return host.access_status();
+     if(command=="stop_http"){host.stop_http();return nullptr;}
+@@ -42,6 +59,13 @@
      auto request=cymcp::parse_json(text,cymcp::provider_message_limit);
      return Communication::http_call(request.at("url"),request.value("token",std::string()),request.at("request"),request.value("timeoutMs",30000));
  });}
@@ -90,6 +490,429 @@ diff --git a/Native/src/c_api.cpp b/Native/src/c_api.cpp
  void* cytools_modelhub_create(const char* text){
      try { return new ModelHub(cymcp::parse_json(text ? text : "{}", cymcp::provider_message_limit)); }
      catch(...) { return nullptr; }
+@@ -55,4 +79,26 @@
+     return static_cast<ModelHub*>(handle)->install(cymcp::parse_json(text, cymcp::provider_message_limit), token ? token : "");
+ });}
+ void cytools_modelhub_destroy(void* handle){delete static_cast<ModelHub*>(handle);}
++void* cytools_trace_start(const char* path) {
++#if CYMCP_INSIGHT_ENABLED
++    try {
++        if (!path || !*path) return nullptr;
++        auto session=std::make_unique<cyi::Session>();
++        cyi::Config options;
++        options.file=path;
++        std::string error;
++        if (session->Start(options,error)) return session.release();
++    } catch (...) {}
++#else
++    (void)path;
++#endif
++    return nullptr;
+ }
++void cytools_trace_stop(void* handle) {
++#if CYMCP_INSIGHT_ENABLED
++    delete static_cast<cyi::Session*>(handle);
++#else
++    (void)handle;
++#endif
++}
++}
+diff --git a/Native/src/communication.cpp b/Native/src/communication.cpp
+--- a/Native/src/communication.cpp
++++ b/Native/src/communication.cpp
+@@ -1,5 +1,8 @@
+ #include <cytools/communication.hpp>
+ #include <cymcp/http.hpp>
++#include <cymcp/insight.hpp>
++#include <cytools/gateway.hpp>
++#include <algorithm>
+ #include <csignal>
+ #include <cmath>
+ #include <cstdlib>
+@@ -54,6 +57,20 @@
+     }
+     throw Error("ConfigurationError","Unknown local access profile");
+ }
++std::string mcp_name(const Json& descriptor) {
++    const auto name=descriptor.at("name").get<std::string>();
++    // Portable manifests do not impose the SDK's 256-byte discovery bound.
++    return !name.empty() && name.size()<=256 ? name : descriptor.at("id").get<std::string>();
++}
++std::string bounded_name(const std::string& prefix, const std::string& id,
++                         std::set<std::string>& reserved) {
++    if (prefix.size() + id.size() <= 128) return prefix + id;
++    for (unsigned salt = 0;; ++salt) {
++        auto alias = prefix + id.substr(0, 128 - prefix.size() - 25) + "_" +
++                     sha256(id + ":" + std::to_string(salt)).substr(0, 24);
++        if (reserved.insert(alias).second) return alias;
++    }
++}
+ std::atomic_bool interrupted{false};
+ void on_interrupt(int) { interrupted.store(true); }
+ }
+@@ -63,9 +80,12 @@
+     LocalAccessProfile access_profile = LocalAccessProfile::free;
+     std::map<std::string,Json> operation_permissions;
+     std::map<std::string,Json> tool_permissions;
++    GatewayOptions gateway_config;
++    std::vector<Resource> documents;
++    std::shared_ptr<Registry> registry;
++    Gateway gateway;
++    std::unique_ptr<McpServer> mcp;
+     std::unique_ptr<LocalHttpServer> http;
+-    std::unique_ptr<Registry> registry;
+-    std::unique_ptr<McpServer> mcp;
+     std::mutex registry_mutex;
+     std::mutex tasks_mutex;
+     struct Tasks { std::string current; std::set<std::string> owned; };
+@@ -121,10 +141,12 @@
+     }
+     Json task_call(const std::string& method, Json args, const CallContext& c,
+                    const std::string& operation="") {
++        CYMCP_INSIGHT_SCOPE("CyToolsCore/TaskCall");
+         const auto identity=actor(c);
+         const auto key=scope(c);
+         // Task bookkeeping only. No handler or generation runs synchronously here.
+         std::lock_guard lock(tasks_mutex);
++        c.cancellation.check();
+         auto& task=tasks[key];
+         auto new_task=[&] {
+             auto result=call("CreateSession",{{"temporary",true}},identity);
+@@ -161,6 +183,7 @@
+         tasks.clear();
+     }
+     void create_registry() {
++        CYMCP_INSIGHT_SCOPE("CyToolsCore/CreateRegistry");
+         std::lock_guard initialize(registry_mutex);
+         if (registry) return;
+         bootstrap();
+@@ -176,7 +199,7 @@
+             operation_permissions[op.at("id").get<std::string>()]=op.value("permissions",Json::array());
+         Policy controlled([this](const CallContext& c,const std::string& name,const Json& args){
+             auto permissions=tool_permissions.at(name);
+-            if(name=="cy_submit_job" && args.is_object() && args.contains("operationId") && args["operationId"].is_string()){
++            if((name=="cy_submit_job" || name=="jobs.submit_job") && args.is_object() && args.contains("operationId") && args["operationId"].is_string()){
+                 auto it=operation_permissions.find(args["operationId"].get<std::string>());
+                 if(it!=operation_permissions.end())permissions=it->second;
+             }
+@@ -184,23 +207,31 @@
+                 ?Decision::allow:Decision::deny;
+         });
+         const auto access=local_access_settings(access_profile);
+-        registry=std::make_unique<Registry>(access.control_operations?controlled:Policy::allow_all());
+-        auto add=[&](std::string name,std::string description,Json schema,bool readonly,
++        auto policy=access.control_operations?controlled:Policy::allow_all();
++        auto direct=std::make_shared<Registry>(policy);
++        auto categorized=std::make_shared<Registry>(policy);
++        auto add=[&](std::string name,std::string qualified,std::string description,Json schema,bool readonly,
+                      std::function<Json(const Json&,const CallContext&)> handler,Json output,Json permissions) {
+-            tool_permissions[name]=std::move(permissions);
++            tool_permissions[name]=permissions;
++            tool_permissions[qualified]=std::move(permissions);
+             Operation op;op.name=std::move(name);op.description=std::move(description);
+             op.input_schema=std::move(schema);op.output_schema=std::move(output);
+             op.read_only=readonly;op.schema_validation=validation;
+             op.handler=[handler=std::move(handler)](const Json& p,const CallContext& c) {
+                 return Json{{"result",handler(p,c)}};
+             };
+-            registry->add(std::move(op));
++            direct->add(op);
++            op.name=std::move(qualified);
++            categorized->add(std::move(op));
+         };
+         const Json job_output={{"type","object"},{"properties",{{"result",envelope(schemas.at("job"),"result")}}},
+                                {"required",Json::array({"result"})},{"additionalProperties",false}};
+-        std::set<std::string> reserved_names;
+-        for(const auto& op : descriptor.at("operations"))
+-            reserved_names.insert("op_"+op.at("id").get<std::string>());
++        std::set<std::string> reserved_names, qualified_names;
++        for(const auto& op : descriptor.at("operations")) {
++            const auto id=op.at("id").get<std::string>();
++            reserved_names.insert("op_"+id);
++            qualified_names.insert((id=="analyze_image" || id=="describe_image" ? "image." : "communication.")+id);
++        }
+         for (const auto& op : descriptor.at("operations")) {
+             auto id=op.at("id").get<std::string>();
+             Json props={{"parameters",envelope(op.at("inputSchema"),"parameters")},
+@@ -209,14 +240,9 @@
+             for (auto name : {"queueTimeout","executionTimeout"})
+                 props[name]=controls.at("SubmitJob").at("properties").at(name);
+             Json spec={{"type","object"},{"properties",props},{"required",Json::array({"parameters"})},{"additionalProperties",false}};
+-            auto tool_name="op_"+id;
+-            if(tool_name.size()>128){
+-                for(unsigned salt=0;;++salt){
+-                    auto alias="op_"+id.substr(0,100)+"_"+sha256(id+":"+std::to_string(salt)).substr(0,24);
+-                    if(reserved_names.insert(alias).second){tool_name=std::move(alias);break;}
+-                }
+-            }
+-            add(tool_name,op.value("description",id)+" [operationId: "+id+"] Starts an asynchronous job. Poll cy_get_job; export wanted results, then cy_finish_task. Absolute local inputs are imported automatically. Task files are temporary.",spec,false,
++            const auto tool_name=bounded_name("op_",id,reserved_names);
++            const auto qualified=bounded_name(id=="analyze_image" || id=="describe_image" ? "image." : "communication.",id,qualified_names);
++            add(tool_name,qualified,op.value("description",id)+" [operationId: "+id+"] Starts an asynchronous job. Poll jobs.get_job (cy_get_job); export wanted results, then finish the task. Absolute local inputs are imported automatically.",spec,false,
+                 [this,id](const Json& p,const CallContext& c){return task_call("SubmitJob",p,c,id);},job_output,op.value("permissions",Json::array()));
+         }
+         const std::map<std::string,std::string> names={
+@@ -228,6 +254,15 @@
+             {"cy_release_resources","ReleaseResources"},{"cy_begin_task","CreateSession"},{"cy_finish_task","FinishTask"},
+             {"cy_keep_task_alive","KeepTaskAlive"},{"cy_export_job","ExportJob"},{"cy_import_file","ImportFile"},
+             {"cy_share_job","ShareJob"},{"cy_submit_job","SubmitJob"}};
++        const std::map<std::string,std::string> categories={
++            {"DescribeTool","tool"},{"GetRuntimeStatus","runtime"},{"ListJobs","jobs"},
++            {"GetJob","jobs"},{"CancelJob","jobs"},{"GetEvents","jobs"},
++            {"CanRun","tool"},{"GetCapabilities","tool"},{"ListOperations","tool"},
++            {"DescribeOperation","tool"},{"ListBackends","models"},{"ListModels","models"},
++            {"GetSystemResources","runtime"},{"EstimateResources","runtime"},{"Diagnose","runtime"},
++            {"ReleaseResources","runtime"},{"CreateSession","tasks"},{"FinishTask","tasks"},
++            {"KeepTaskAlive","tasks"},{"ExportJob","artifacts"},{"ImportFile","artifacts"},
++            {"ShareJob","jobs"},{"SubmitJob","jobs"}};
+         for (const auto& [name,method] : names) {
+             Json spec=controls.at(method);
+             if (method=="CreateSession") spec["properties"]["temporary"]={{"const",true},{"default",true}};
+@@ -238,14 +273,26 @@
+             }
+             const bool mutating=method=="SubmitJob" || method=="CancelJob" || method=="ReleaseResources" || method=="CreateSession" ||
+                 method=="FinishTask" || method=="KeepTaskAlive" || method=="ExportJob" || method=="ImportFile" || method=="ShareJob";
+-            add(name,method+" (CyTools v1). Task files are temporary; export results before finishing a task.",spec,!mutating,
++            add(name,categories.at(method)+"."+name.substr(3),method+" (CyTools v1). Task files are temporary; export results before finishing a task.",spec,!mutating,
+                 [this,method](const Json& p,const CallContext& c){return task_call(method,p,c);},
+                 (method=="GetJob" || method=="SubmitJob")?job_output:object(),
+                 method=="ReleaseResources"?Json::array({"manageResources"}):Json::array());
+         }
++        auto discovery=make_gateway(categorized,gateway_config,documents);
+         McpServerOptions options;
+-        options.result_text=[](const Json& value){return value.at("result").dump();};
+-        mcp=std::make_unique<McpServer>(*registry,descriptor.at("name").get<std::string>(),options);
++        options.resources=discovery.resources;
++        if (gateway_config.direct_mcp)
++            options.result_text=[](const Json& value){return value.at("result").dump();};
++        const Registry& exposed=gateway_config.direct_mcp?*direct:*discovery.tools;
++        mcp=std::make_unique<McpServer>(exposed,mcp_name(descriptor),options);
++        gateway=std::move(discovery);
++        registry=std::move(direct);
++    }
++    Json sdk(const Json& request, CallContext context) {
++        create_registry();
++        context.principal=actor(context);
++        return dispatch_app(request.value("catalogue", std::string{})=="gateway"?*gateway.tools:*registry,
++                            request,context);
+     }
+ };
+ Communication::Communication(HostCallback cb):impl_(std::make_unique<Impl>(std::move(cb))){}
+@@ -253,10 +300,43 @@
+ Json Communication::dispatch(const Json& request,const std::string& principal) {
+     impl_->bootstrap(); return impl_->wire(request,principal);
+ }
++void Communication::configure_gateway(const Json& config, std::vector<Resource> documents) {
++    std::lock_guard lock(impl_->registry_mutex);
++    if (impl_->registry || impl_->http)
++        throw Error("InvalidState", "Configure the gateway before starting communication");
++    auto options=config;
++    const auto sizes=options.value("resourceSizes",Json::object());
++    options.erase("resourceSizes");
++    auto gateway=gateway_options(options);
++    if (!sizes.is_object() || sizes.size()>gateway.tools.documentation.size())
++        throw Error("ConfigurationError", "Invalid documentation resource declarations");
++    for (const auto& [uri,size] : sizes.items()) {
++        const auto link=std::find_if(gateway.tools.documentation.begin(),gateway.tools.documentation.end(),
++                                    [&](const auto& entry){return entry.uri==uri;});
++        if (link==gateway.tools.documentation.end() || !size.is_number_unsigned() || size.get<std::size_t>()>4*1024*1024)
++            throw Error("ConfigurationError", "Invalid documentation resource declaration");
++        Resource resource;
++        resource.uri=uri;
++        resource.name=link->title;
++        resource.mime_type=link->mime_type.empty()?"text/plain":link->mime_type;
++        resource.size=size;
++        resource.read=[this,uri](std::size_t offset,std::size_t length,const CallContext& context) {
++            context.cancellation.check();
++            const auto bytes=impl_->host({{"method","$read_document"},{"uri",uri},{"offset",offset},{"length",length}})
++                              .get<std::vector<unsigned char>>();
++            return std::string(bytes.begin(),bytes.end());
++        };
++        documents.push_back(std::move(resource));
++    }
++    // Validate index and registrations before changing the previously accepted setup.
++    make_gateway(std::make_shared<Registry>(),gateway,documents);
++    impl_->gateway_config=std::move(gateway);
++    impl_->documents=std::move(documents);
++}
+ Json Communication::sdk(const Json& request,const std::string& principal) {
+-    impl_->create_registry(); CallContext context;
++    CallContext context;
+     if(!principal.empty()) context.principal=principal;
+-    return dispatch_app(*impl_->registry,request,context);
++    return impl_->sdk(request,std::move(context));
+ }
+ Json Communication::access_status() {
+     impl_->bootstrap();
+@@ -300,12 +380,17 @@
+             }
+             return Json{{"error",error_value("AccessDenied","Unknown host schema or binding method")}};
+         }
+-        return sdk(request,context.principal);
++        return impl_->sdk(request,std::move(context));
+     };
++    LocalMcpEndpoint advertisement;
++    advertisement.name=mcp_name(impl_->call("DescribeTool"));
++    advertisement.version=cymcp::version;
++    // MCP and /v1 already share the profile's authentication. Inherit it so
++    // the public advertisement tracks the same policy as the actual endpoint.
+     if(access.require_token)
+-        impl_->http=std::make_unique<LocalHttpServer>(auth,endpoint,8,1024*1024);
++        impl_->http=std::make_unique<LocalHttpServer>(auth,endpoint,8,1024*1024,advertisement);
+     else
+-        impl_->http=std::make_unique<LocalHttpServer>(LocalHttpServer::UnauthenticatedLoopback{},endpoint,8,1024*1024);
++        impl_->http=std::make_unique<LocalHttpServer>(LocalHttpServer::UnauthenticatedLoopback{},endpoint,8,1024*1024,advertisement);
+     return impl_->http->start(port);
+ }
+ void Communication::stop_http(){
+@@ -326,6 +411,7 @@
+ }
+ int Communication::run_cli(const std::vector<std::string>& argv){
+     std::string access_profile;
++    Json gateway_cli=object();
+     std::string command, data_dir=".cytools", operation, text="{}", params_file, backend, model, name, export_dir;
+     std::vector<std::string> permissions;double timeout=300;int port=8766;
+     std::set<std::string> supplied;
+@@ -341,13 +427,17 @@
+         else if(a=="--model")model=value(i);
+         else if(a=="--timeout")timeout=std::stod(value(i));
+         else if(a=="--access-profile")access_profile=value(i);
++        else if(a=="--mcp-catalog")gateway_cli["mode"]=value(i);
++        else if(a=="--code-mode")gateway_cli["codeMode"]=true;
++        else if(a=="--documentation-index")gateway_cli["documentation"]=read_json_file(value(i));
+         else if(a=="--port")port=std::stoi(value(i));
+         else if(a=="--name")name=value(i);
+         else if(a=="--permission")permissions.push_back(value(i));
+         else if(a=="--help" || a=="-h"){
+             std::cout<<"CyTools native communication "<<CYTOOLS_CORE_VERSION<<" / CyMCPSDK "<<cymcp::version<<"\n"
+                 <<"Commands: describe, list-operations, describe-operation ID, list-backends, list-models, diagnose, estimate ID, can-run ID, invoke ID, stdio, mcp, serve, create-client\n"
+-                <<"Options: --data-dir PATH, --connect URL, --params JSON, --params-file FILE, --export-dir ABSOLUTE_PATH, --backend ID, --model ID, --timeout SECONDS, --port PORT, --access-profile free|local_controlled|token_only|protected_access\n";return 0;
++                <<"Options: --data-dir PATH, --connect URL, --params JSON, --params-file FILE, --export-dir ABSOLUTE_PATH, --backend ID, --model ID, --timeout SECONDS, --port PORT, --access-profile free|local_controlled|token_only|protected_access\n"
++                <<"Local MCP options: --mcp-catalog deferred|direct, --code-mode, --documentation-index FILE\n";return 0;
+         } else if(a.starts_with('-'))throw Error("InvalidParameters","Unknown option: "+a);
+         else if(command.empty())command=a;
+         else if(operation.empty())operation=a;
+@@ -360,6 +450,7 @@
+         accepted.insert({"--params","--params-file","--backend","--model"});
+     if(command=="invoke")accepted.insert({"--timeout","--export-dir"});
+     if(command=="serve")accepted.insert({"--port","--access-profile"});
++    if(command=="serve" || command=="mcp")accepted.insert({"--mcp-catalog","--code-mode","--documentation-index"});
+     if(command=="create-client")accepted.insert({"--name","--permission"});
+     for(const auto& option : supplied)
+         if(!accepted.contains(option))throw Error("InvalidParameters","Option does not apply to this command: "+option);
+@@ -369,12 +460,22 @@
+         throw Error("InvalidParameters","Use either --params or --params-file");
+     if(!impl_->remote_url.empty()){
+         if(command=="serve" || command=="create-client")throw Error("InvalidParameters","Command requires a local Tool host");
++        if(!gateway_cli.empty() || impl_->gateway_config.code_mode || !impl_->gateway_config.tools.documentation.empty())
++            throw Error("InvalidParameters","Configure the application MCP endpoint, not the legacy --connect bridge");
++        if(command=="mcp")impl_->gateway_config.direct_mcp=true;
+         const auto token=std::getenv("CYTOOLS_TOKEN");
+         impl_->remote_token=token?token:"";
+     }else if(command=="create-client"){
+         if(name.empty())throw Error("InvalidParameters","--name is required");
+         std::cout<<impl_->host({{"method","$create_client"},{"params",{{"dataDir",data_dir},{"name",name},{"permissions",permissions}}}}).dump()<<std::endl;return 0;
+-    }else impl_->bootstrap(data_dir,access_profile);
++    }else {
++        if(!gateway_cli.empty()) {
++            if (impl_->gateway_config.code_mode || impl_->gateway_config.direct_mcp || !impl_->gateway_config.tools.documentation.empty())
++                throw Error("ConfigurationError","Use either host gateway configuration or CLI gateway options");
++            configure_gateway(gateway_cli);
++        }
++        impl_->bootstrap(data_dir,access_profile);
++    }
+     if(command=="mcp"){serve_mcp();return 0;}
+     if(command=="stdio"){
+         std::string line;while(std::getline(std::cin,line)){
+diff --git a/Native/src/gateway.cpp b/Native/src/gateway.cpp
+new file mode 100644
+--- /dev/null
++++ b/Native/src/gateway.cpp
+@@ -0,0 +1,66 @@
++#include <cytools/gateway.hpp>
++#include <cymcp/insight.hpp>
++#ifdef CYMCP_HAS_CODE_MODE
++#include <cymcp/code_mode.hpp>
++#endif
++
++namespace cytools {
++using namespace cymcp;
++
++GatewayOptions gateway_options(const Json& config) {
++    if (!config.is_object()) throw Error("ConfigurationError", "Gateway options must be an object");
++    for (const auto& [key, value] : config.items()) {
++        if (key != "mode" && key != "codeMode" && key != "documentation")
++            throw Error("ConfigurationError", "Unknown gateway option");
++    }
++    GatewayOptions result;
++    const auto mode = config.value("mode", std::string("deferred"));
++    if (mode != "deferred" && mode != "direct")
++        throw Error("ConfigurationError", "MCP mode must be deferred or direct");
++    result.direct_mcp = mode == "direct";
++    result.code_mode = config.value("codeMode", false);
++#ifndef CYMCP_HAS_CODE_MODE
++    if (result.code_mode) throw Error("Unsupported", "Build with CYMCP_BUILD_CODE_MODE=ON");
++#endif
++    if (result.direct_mcp && result.code_mode)
++        throw Error("ConfigurationError", "Code Mode requires deferred MCP");
++    const auto documents = config.value("documentation", Json::array());
++    if (!documents.is_array() || documents.size() > 1024)
++        throw Error("ConfigurationError", "Documentation must be an array of at most 1024 links");
++    for (const auto& entry : documents) {
++        DocumentationLink link;
++        link.id = entry.at("id");
++        link.title = entry.at("title");
++        link.uri = entry.at("uri");
++        link.kind = entry.value("kind", link.kind);
++        link.format = entry.value("format", link.format);
++        link.mime_type = entry.value("mimeType", std::string{});
++        link.description = entry.value("description", std::string{});
++        link.language = entry.value("language", std::string{});
++        link.version = entry.value("version", std::string{});
++        result.tools.documentation.push_back(std::move(link));
++    }
++    return result;
++}
++
++Gateway make_gateway(std::shared_ptr<const Registry> target, const GatewayOptions& options,
++                     std::vector<Resource> documents) {
++    CYMCP_INSIGHT_SCOPE("CyToolsCore/Gateway");
++    if(options.code_mode && options.direct_mcp)
++        throw Error("ConfigurationError", "Code Mode requires deferred MCP");
++    auto resources = std::make_shared<ResourceRegistry>(Policy::allow_all(), options.tools.resources);
++    for (auto& document : documents) resources->add(std::move(document));
++#ifdef CYMCP_HAS_CODE_MODE
++    if (options.code_mode) {
++        CodeModeOptions code;
++        code.gateway = options.tools;
++        CodeModeGateway gateway(std::move(target), std::move(code), resources);
++        return {gateway.tools(), resources};
++    }
++#else
++    if(options.code_mode) throw Error("Unsupported", "Build with CYMCP_BUILD_CODE_MODE=ON");
++#endif
++    ToolGateway gateway(std::move(target), options.tools, resources);
++    return {gateway.tools(), resources};
++}
++}
+diff --git a/Native/src/main.cpp b/Native/src/main.cpp
+--- a/Native/src/main.cpp
++++ b/Native/src/main.cpp
+@@ -1,10 +1,14 @@
+ #include <cytools/communication.hpp>
++#include <cstdlib>
+ #include <iostream>
+ #ifdef _WIN32
+ #define WIN32_LEAN_AND_MEAN
+ #include <windows.h>
+ #endif
+ int run(const std::vector<std::string>& arguments){
++    const auto* path=std::getenv("CYTOOLS_TRACE_FILE");
++    std::unique_ptr<void,decltype(&cytools_trace_stop)> trace(path?cytools_trace_start(path):nullptr,cytools_trace_stop);
++    if(path && *path && !trace) std::cerr<<"CyTools: optional tracing could not be started.\n";
+     try{
+         cytools::Communication host([](const auto&)->cytools::Json{
+             throw cymcp::Error("ConfigurationError","Select --connect URL, or embed CyTools::Communication in a Tool host");
 diff --git a/Native/src/vision.cpp b/Native/src/vision.cpp
 new file mode 100644
 --- /dev/null
@@ -228,80 +1051,6 @@ new file mode 100644
 +Json vision_describe(const Json& request, cytools_provider_cancelled cancelled, void* user);
 +
 +}
-diff --git a/cytools_core/__init__.py b/cytools_core/__init__.py
---- a/cytools_core/__init__.py
-+++ b/cytools_core/__init__.py
-@@ -3,6 +3,6 @@
- from .schema import load_manifest, validate_manifest, validate_parameters
- from .runtime import Runtime, JobContext, CancellationToken
- 
--__version__ = "0.14.1"
-+__version__ = "0.14.1+vision.1"
- __all__ = ["Runtime", "JobContext", "CancellationToken", "CyToolError",
-            "load_manifest", "validate_manifest", "validate_parameters"]
-diff --git a/cytools_core/providers.py b/cytools_core/providers.py
-new file mode 100644
---- /dev/null
-+++ b/cytools_core/providers.py
-@@ -0,0 +1,45 @@
-+"""Trusted local bindings for the vision providers in CyToolsCore's native library."""
-+
-+import ctypes
-+import json
-+
-+from .errors import CyToolError
-+from .transports._native import _result, library
-+
-+_CANCELLED = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p)
-+
-+
-+def vision_providers():
-+    """Return the native vision provider catalogue without contacting any endpoint."""
-+    call = library().cytools_vision_providers
-+    call.argtypes = []
-+    call.restype = ctypes.c_char_p
-+    return _result(call())
-+
-+
-+def describe_image(*, provider, model, endpoint, image_png_base64, system_prompt, prompt,
-+                   credential_env='', cancellation=None):
-+    """Send a PNG and prompt using the selected native provider. Return the model's text."""
-+    call = library().cytools_vision_describe
-+    call.argtypes = [ctypes.c_char_p, _CANCELLED, ctypes.c_void_p]
-+    call.restype = ctypes.c_char_p
-+    request = {'provider': provider, 'model': model, 'endpoint': endpoint,
-+               'imagePngBase64': image_png_base64, 'systemPrompt': system_prompt,
-+               'prompt': prompt, 'credentialEnv': credential_env}
-+
-+    @_CANCELLED
-+    def cancelled(_):
-+        try:
-+            cancellation.check()
-+        except CyToolError:
-+            return 1
-+        return 0
-+
-+    if cancellation is not None:
-+        cancellation.check()
-+    try:
-+        return _result(call(json.dumps(request).encode('utf-8'),
-+                            cancelled if cancellation is not None else _CANCELLED(), None))['text']
-+    finally:
-+        if cancellation is not None:
-+            cancellation.check()
-diff --git a/cytools_core/transports/_native.py b/cytools_core/transports/_native.py
---- a/cytools_core/transports/_native.py
-+++ b/cytools_core/transports/_native.py
-@@ -55,7 +55,8 @@
-             raise CyToolError('NativeDependencyMissing', 'Cannot load packaged native communication library') from exc
-         lib.cytools_native_info.restype = ctypes.c_char_p
-         info = json.loads(lib.cytools_native_info())
--        if info.get('abi') != 1 or info.get('version') != '0.14.1':
-+        from .. import __version__
-+        if info.get('abi') != 1 or info.get('version') != __version__:
-             raise CyToolError('IncompatibleVersion', 'Native communication library does not match this Core')
-         lib.cytools_communication_create.argtypes = [_CALLBACK, ctypes.c_void_p]
-         lib.cytools_communication_create.restype = ctypes.c_void_p
 diff --git a/pyproject.toml b/pyproject.toml
 --- a/pyproject.toml
 +++ b/pyproject.toml
@@ -310,7 +1059,7 @@ diff --git a/pyproject.toml b/pyproject.toml
  [project]
  name = "cytools-core"
 -version = "0.14.1"
-+version = "0.14.1+vision.1"
++version = "0.14.1+vision.2"
  description = "Portable CyTools v1 standard and standalone tool runtime"
  requires-python = ">=3.11"
  authors = [{name = "Cyberalien"}]
